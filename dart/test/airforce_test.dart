@@ -134,6 +134,23 @@ void main() {
     expect(sent, contains('add a hat'));
   });
 
+  test('audio.translations sends multipart file and fields', () async {
+    const body = '{"text":"Hello, world."}';
+    final mock = MockClient((req) => streamed(200, body));
+    final res = await client(mock).audio.translations(
+        'whisper-1', [1, 2, 3], 'clip.mp3',
+        extra: {'response_format': 'json'});
+    expect(res['text'], 'Hello, world.');
+    final req = mock.requests.last as http.Request;
+    expect(req.url.path, '/v1/audio/translations');
+    expect(req.headers['authorization'], 'Bearer sk-air-test');
+    expect(req.headers['content-type'], startsWith('multipart/form-data'));
+    final sent = utf8.decode(req.bodyBytes, allowMalformed: true);
+    expect(sent, contains('name="file"; filename="clip.mp3"'));
+    expect(sent, contains('whisper-1'));
+    expect(sent, contains('name="response_format"'));
+  });
+
   test('models.retrieve keeps slashes in the id and sends no auth', () async {
     const body = '{"id":"BAAI/bge-reranker-v2-m3","object":"model"}';
     final mock = MockClient((req) => streamed(200, body));

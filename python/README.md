@@ -137,9 +137,11 @@ audio = client.audio.speech(model="tts-1", voice="alloy",
                             input="Cleared for takeoff.")
 open("out.mp3", "wb").write(audio)
 
-# Transcription (multipart)
+# Transcription & translation (multipart — billed per minute of decoded audio)
 with open("clip.mp3", "rb") as f:
-    text = client.audio.transcriptions(model="scribe-v1", file=f.read(), filename="clip.mp3")
+    clip = f.read()
+text = client.audio.transcriptions(model="whisper-1", file=clip, filename="clip.mp3")
+english = client.audio.translations(model="whisper-1", file=clip, filename="clip.mp3")
 
 # Video (async task — poll until done)
 video = client.video.generate_and_wait(model="minimax-hailuo-02", prompt="a paper plane over a city")

@@ -5,7 +5,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Audio — TTS, music, SFX, transcription, dubbing, voices ({@code /v1/audio/*}). */
+/** Audio — TTS, music, SFX, transcription, translation, dubbing, voices ({@code /v1/audio/*}). */
 public final class AudioResource extends Resource {
 
   AudioResource(Transport transport) {
@@ -30,6 +30,12 @@ public final class AudioResource extends Resource {
   /** Transcribe an audio/video file. {@code extra} may carry language, prompt, temperature. */
   public JsonNode transcriptions(String model, byte[] file, String filename, Map<String, String> extra) {
     return multipartJson("/v1/audio/transcriptions", fields(model, extra),
+        new Multipart.FilePart("file", filename, file));
+  }
+
+  /** Translate an audio/video file into English. {@code extra} may carry response_format. */
+  public JsonNode translations(String model, byte[] file, String filename, Map<String, String> extra) {
+    return multipartJson("/v1/audio/translations", fields(model, extra),
         new Multipart.FilePart("file", filename, file));
   }
 

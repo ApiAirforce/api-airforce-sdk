@@ -58,6 +58,29 @@ describe("images.edit", () => {
   });
 });
 
+describe("audio.translations", () => {
+  it("sends multipart file, model, and optional response_format", async () => {
+    const { fetch, calls } = makeFetch([json(200, { text: "Hello, world." })]);
+    const client = new Airforce({ apiKey: "sk-air-test", fetch });
+
+    const res = await client.audio.translations({
+      model: "whisper-1",
+      file: new Uint8Array([1, 2, 3]),
+      filename: "clip.mp3",
+      response_format: "json",
+    });
+
+    expect(res.text).toBe("Hello, world.");
+    expect(calls[0]?.url).toBe("https://api.airforce/v1/audio/translations");
+    const headers = calls[0]?.init.headers as Headers;
+    expect(headers.get("authorization")).toBe("Bearer sk-air-test");
+    const form = calls[0]?.init.body as FormData;
+    expect(form.get("model")).toBe("whisper-1");
+    expect(form.get("response_format")).toBe("json");
+    expect((form.get("file") as File).name).toBe("clip.mp3");
+  });
+});
+
 describe("models.retrieve", () => {
   it("keeps slashes in the id and sends no auth", async () => {
     const { fetch, calls } = makeFetch([
