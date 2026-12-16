@@ -152,6 +152,12 @@ audio, _ := client.Audio.Speech(ctx, airforce.SpeechParams{
 })
 os.WriteFile("out.mp3", audio, 0o644)
 
+// Transcription & translation (multipart — billed per minute of decoded audio)
+clip, _ := os.ReadFile("clip.mp3")
+transcript, _ := client.Audio.Transcriptions(ctx, "whisper-1", clip, "clip.mp3", nil)
+translated, _ := client.Audio.Translations(ctx, "whisper-1", clip, "clip.mp3", nil)
+fmt.Println(transcript["text"], translated["text"])
+
 // Video (async — poll until done)
 video, _ := client.Video.GenerateAndWait(ctx,
     airforce.VideoParams{Model: "minimax-hailuo-02", Prompt: "a paper plane over a city"}, 0, 0)

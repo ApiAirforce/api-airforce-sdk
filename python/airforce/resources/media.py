@@ -108,6 +108,12 @@ class Audio(SyncAPIResource):
             data=_form({"model": model, **params}), files={"file": (filename, file)},
         )
 
+    def translations(self, *, model: str, file: FileContent, filename: str = "file", **params: Any) -> Any:
+        return self._transport.request(
+            "POST", "/v1/audio/translations",
+            data=_form({"model": model, **params}), files={"file": (filename, file)},
+        )
+
     def audio_isolation(self, *, model: str, file: FileContent, filename: str = "file", **params: Any) -> bytes:
         return self._transport.request_binary(
             "POST", "/v1/audio/audio-isolation",
@@ -156,6 +162,12 @@ class AsyncAudio(AsyncAPIResource):
     async def transcriptions(self, *, model: str, file: FileContent, filename: str = "file", **params: Any) -> Any:
         return await self._transport.request(
             "POST", "/v1/audio/transcriptions",
+            data=_form({"model": model, **params}), files={"file": (filename, file)},
+        )
+
+    async def translations(self, *, model: str, file: FileContent, filename: str = "file", **params: Any) -> Any:
+        return await self._transport.request(
+            "POST", "/v1/audio/translations",
             data=_form({"model": model, **params}), files={"file": (filename, file)},
         )
 

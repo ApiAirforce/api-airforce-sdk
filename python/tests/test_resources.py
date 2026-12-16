@@ -25,6 +25,52 @@ RERANK_RESPONSE = {
 }
 
 
+# --- Audio translations --------------------------------------------------------
+
+def test_audio_translations_sends_multipart():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["auth"] = request.headers.get("authorization")
+        seen["ctype"] = request.headers.get("content-type", "")
+        seen["body"] = request.content
+        return httpx.Response(200, json={"text": "Hello, world."})
+
+    client = client_with(handler, api_key="sk-air-test")
+    res = client.audio.translations(
+        model="whisper-1", file=b"MP3DATA", filename="clip.mp3", response_format="json"
+    )
+    body = seen["body"]
+    assert seen["path"] == "/v1/audio/translations"
+    assert seen["auth"] == "Bearer sk-air-test"
+    assert seen["ctype"].startswith("multipart/form-data")
+    assert b'name="file"; filename="clip.mp3"' in body
+    assert b'name="model"' in body and b"whisper-1" in body
+    assert b'name="response_format"' in body and b"json" in body
+    assert res["text"] == "Hello, world."
+
+
+async def test_async_audio_translations_sends_multipart():
+    seen = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["body"] = request.content
+        return httpx.Response(200, json={"text": "Hello, world."})
+
+    client = AsyncAirforce(
+        api_key="sk-air-test",
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    res = await client.audio.translations(
+        model="whisper-1", file=b"MP3DATA", filename="clip.mp3", response_format="json"
+    )
+    assert seen["path"] == "/v1/audio/translations"
+    assert b'name="file"; filename="clip.mp3"' in seen["body"]
+    assert res["text"] == "Hello, world."
+
+
 # --- Image edits ---------------------------------------------------------------
 
 def test_images_edit_sends_one_part_per_image_plus_mask():

@@ -126,6 +126,11 @@ byte[] audio = await client.Audio.SpeechAsync(new
 });
 await File.WriteAllBytesAsync("out.mp3", audio);
 
+// Transcription & translation (multipart — billed per minute of decoded audio)
+byte[] clip = await File.ReadAllBytesAsync("clip.mp3");
+var transcript = await client.Audio.TranscriptionsAsync("whisper-1", clip, "clip.mp3");
+var translated = await client.Audio.TranslationsAsync("whisper-1", clip, "clip.mp3");
+
 // Video (async — poll until done)
 var video = await client.Video.GenerateAndWaitAsync(new { model = "minimax-hailuo-02", prompt = "a paper plane over a city" });
 Console.WriteLine(video!["result_url"]!.GetValue<string>());
