@@ -20,7 +20,7 @@ String _partName(String name) =>
 
 ({List<int> body, String contentType}) buildMultipart(
     Map<String, String> fields, List<MultipartFile> files) {
-  final boundary = 'airforceBoundary${DateTime.now().microsecondsSinceEpoch}${Random.secure().nextInt(1 << 32)}';
+  final boundary = 'airforceBoundary${DateTime.now().microsecondsSinceEpoch}${Random.secure().nextInt(0x100000000)}';
   final body = <int>[];
   void write(String s) => body.addAll(utf8.encode(s));
 
