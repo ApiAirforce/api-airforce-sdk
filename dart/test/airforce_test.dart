@@ -134,6 +134,15 @@ void main() {
     expect(sent, contains('add a hat'));
   });
 
+  test('the name of an uploaded file stays inside its part header', () async {
+    final mock = MockClient((req) => streamed(200, '{"created":1,"data":[]}'));
+    await client(mock).images.edit('img-1', 'add a hat', [
+      (filename: 'a"b\r\nX-Injected: 1', data: [1]),
+    ]);
+    final sent = utf8.decode((mock.requests.last as http.Request).bodyBytes, allowMalformed: true);
+    expect(sent, contains('filename="a%22b%0D%0AX-Injected: 1"\r\n'));
+  });
+
   test('models.retrieve keeps slashes in the id and sends no auth', () async {
     const body = '{"id":"BAAI/bge-reranker-v2-m3","object":"model"}';
     final mock = MockClient((req) => streamed(200, body));

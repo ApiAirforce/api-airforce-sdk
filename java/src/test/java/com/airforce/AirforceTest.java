@@ -196,6 +196,22 @@ class AirforceTest {
   }
 
   @Test
+  void uploadedFileNameStaysInsideItsPartHeader() throws IOException {
+    AtomicReference<String> body = new AtomicReference<>();
+    Airforce client = start(ex -> {
+      body.set(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+      json(ex, 200, "{\"created\":1,\"data\":[]}");
+    });
+
+    client.images().edit(
+        Map.of("model", "img-1", "prompt", "add a hat"),
+        List.of(Map.entry("a\"b\r\nX-Injected: 1", new byte[] {1})),
+        null);
+
+    assertTrue(body.get().contains("filename=\"a%22b%0D%0AX-Injected: 1\"\r\n"));
+  }
+
+  @Test
   void modelsRetrieveKeepsSlashes() throws IOException {
     AtomicReference<String> auth = new AtomicReference<>();
     AtomicReference<String> path = new AtomicReference<>();

@@ -173,6 +173,35 @@ async fn images_edit_sends_one_image_part_per_input_plus_mask() {
 }
 
 #[tokio::test]
+async fn an_uploaded_file_name_stays_inside_its_part_header() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/images/edits"))
+        .respond_with(json_response(200, r#"{"created":1,"data":[]}"#))
+        .mount(&server)
+        .await;
+
+    let client = Client::builder()
+        .api_key("sk-air-test")
+        .base_url(server.uri())
+        .build();
+    client
+        .images()
+        .edit(
+            "img-1",
+            "add a hat",
+            &[("a\"b\r\nX-Injected: 1", &[1u8][..])],
+            None,
+            &[],
+        )
+        .await
+        .unwrap();
+    let requests = server.received_requests().await.unwrap();
+    let sent = String::from_utf8_lossy(&requests[0].body);
+    assert!(sent.contains("filename=\"a%22b%0D%0AX-Injected: 1\"\r\n"));
+}
+
+#[tokio::test]
 async fn models_retrieve_keeps_slashes_in_the_id() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
