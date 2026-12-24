@@ -85,6 +85,10 @@ class Transport {
     bool stream = false,
   }) async {
     final token = _resolveToken(auth);
+    // An id of "." or ".." would be shortened away and reach another endpoint.
+    if (path.split('?').first.split('/').any((segment) => segment == '.' || segment == '..')) {
+      throw ArgumentError.value(path, 'path', 'an id must not be "." or ".."');
+    }
     var uri = Uri.parse('$baseUrl${path.startsWith('/') ? path : '/$path'}');
     if (query != null && query.isNotEmpty) {
       uri = uri.replace(queryParameters: {...uri.queryParameters, ...query});

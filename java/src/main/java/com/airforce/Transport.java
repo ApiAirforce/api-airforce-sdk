@@ -290,6 +290,13 @@ class Transport {
   }
 
   private String buildUrl(String path, Map<String, String> query) {
+    // An id of "." or ".." would be shortened away and reach another endpoint.
+    for (String segment : path.split("\\?", 2)[0].split("/")) {
+      if (segment.equals(".") || segment.equals("..")) {
+        throw new IllegalArgumentException(
+            "airforce: \"" + path + "\" is not a valid path: an id must not be \".\" or \"..\"");
+      }
+    }
     StringBuilder url = new StringBuilder(baseUrl);
     url.append(path.startsWith("/") ? path : "/" + path);
     if (query != null && !query.isEmpty()) {

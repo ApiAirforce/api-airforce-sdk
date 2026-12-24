@@ -57,6 +57,12 @@ final class Transport
         bool $stream,
     ): array {
         $token = $this->resolveToken($auth);
+        // An id of "." or ".." would be shortened away and reach another endpoint.
+        if (array_intersect(['.', '..'], explode('/', explode('?', $path, 2)[0])) !== []) {
+            throw new \InvalidArgumentException(
+                "airforce: \"{$path}\" is not a valid path: an id must not be \".\" or \"..\"",
+            );
+        }
         $url = $this->baseUrl . (str_starts_with($path, '/') ? $path : '/' . $path);
         if ($query) {
             $url .= '?' . http_build_query($query);

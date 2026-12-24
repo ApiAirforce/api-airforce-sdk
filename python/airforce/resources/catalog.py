@@ -29,10 +29,10 @@ class Models(SyncAPIResource):
         return self._transport.request("GET", _model_path(model), auth="none", **kw)
 
     def detail(self, model: str, **kw: Any) -> Any:
-        return self._transport.request("GET", f"/api/models/{model}/detail", auth="none", **kw)
+        return self._transport.request("GET", f"/api/models/{enc(model)}/detail", auth="none", **kw)
 
     def allowed_params(self, model: str, **kw: Any) -> Any:
-        return self._transport.request("GET", f"/api/models/{model}/allowed-params", auth="none", **kw)
+        return self._transport.request("GET", f"/api/models/{enc(model)}/allowed-params", auth="none", **kw)
 
     def classes(self, **kw: Any) -> Any:
         return self._transport.request("GET", "/v1/playground/model-classes", auth="none", **kw)
@@ -48,10 +48,10 @@ class AsyncModels(AsyncAPIResource):
         return await self._transport.request("GET", _model_path(model), auth="none", **kw)
 
     async def detail(self, model: str, **kw: Any) -> Any:
-        return await self._transport.request("GET", f"/api/models/{model}/detail", auth="none", **kw)
+        return await self._transport.request("GET", f"/api/models/{enc(model)}/detail", auth="none", **kw)
 
     async def allowed_params(self, model: str, **kw: Any) -> Any:
-        return await self._transport.request("GET", f"/api/models/{model}/allowed-params", auth="none", **kw)
+        return await self._transport.request("GET", f"/api/models/{enc(model)}/allowed-params", auth="none", **kw)
 
     async def classes(self, **kw: Any) -> Any:
         return await self._transport.request("GET", "/v1/playground/model-classes", auth="none", **kw)

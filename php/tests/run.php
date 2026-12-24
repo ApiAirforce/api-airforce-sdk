@@ -235,5 +235,21 @@ $client = new Client(apiKey: 'sk-air-test', baseUrl: 'https://api.airforce', sen
 eq($client->threeD->content('task_1'), $glb, '3d content bytes');
 eq(parse_url($mock->requests[0]['url'], PHP_URL_PATH), '/v1/3d/tasks/task_1/content', '3d content path');
 
+// 13. an id of dots is refused before anything is sent
+$mock = new MockSender(static fn () => jsonResp(200, '{}'));
+$client = new Client(apiKey: 'sk-air-test', baseUrl: 'https://api.airforce', sender: $mock);
+foreach (['.', '..'] as $id) {
+    $refused = false;
+    try {
+        $client->keys->delete($id);
+    } catch (InvalidArgumentException) {
+        $refused = true;
+    }
+    ok($refused, "id {$id} refused");
+}
+eq(count($mock->requests), 0, 'nothing sent for an id of dots');
+$client->keys->delete('...');
+eq(parse_url($mock->requests[0]['url'], PHP_URL_PATH), '/v1/keys/...', 'three dots are an ordinary id');
+
 echo "\n{$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);

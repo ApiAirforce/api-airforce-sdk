@@ -198,6 +198,12 @@ func (c *Client) do(ctx context.Context, method, path string, o requestOptions, 
 	if err != nil {
 		return nil, err
 	}
+	// An id of "." or ".." would be shortened away and reach another endpoint.
+	for _, segment := range strings.Split(path, "/") {
+		if segment == "." || segment == ".." {
+			return nil, fmt.Errorf("airforce: %q is not a valid path: an id must not be \".\" or \"..\"", path)
+		}
+	}
 	u := c.baseURL + "/" + strings.TrimPrefix(path, "/")
 	if len(o.query) > 0 {
 		u += "?" + o.query.Encode()
