@@ -414,3 +414,25 @@ async fn streaming_assembles_content() {
     }
     assert_eq!(text, "hello");
 }
+
+#[tokio::test]
+async fn a_dot_segment_is_refused_before_anything_is_sent() {
+    let server = MockServer::start().await;
+    Mock::given(method("DELETE"))
+        .respond_with(json_response(200, "{}"))
+        .mount(&server)
+        .await;
+
+    let client = Client::builder()
+        .api_key("sk-air-test")
+        .base_url(server.uri())
+        .build();
+    for id in [".", ".."] {
+        let err = client.keys().delete(id).await.unwrap_err();
+        assert!(matches!(err, Error::InvalidPath(_)));
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+    client.keys().delete("...").await.unwrap();
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests[0].url.path(), "/v1/keys/...");
+}

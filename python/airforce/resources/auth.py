@@ -8,7 +8,7 @@ import secrets
 from typing import Any, Dict, Optional, Sequence, Union
 from urllib.parse import urlencode
 
-from ._base import AsyncAPIResource, SyncAPIResource, clean
+from ._base import AsyncAPIResource, SyncAPIResource, clean, enc
 
 _SESSION = "session"
 
@@ -180,22 +180,22 @@ class OAuth(SyncAPIResource):
         return self._transport.request("POST", "/api/me/oauth-apps", auth=_SESSION, json=clean(**params))
 
     def get_app(self, client_id: str, **kw: Any) -> Any:
-        return self._transport.request("GET", f"/api/me/oauth-apps/{client_id}", auth=_SESSION, **kw)
+        return self._transport.request("GET", f"/api/me/oauth-apps/{enc(client_id)}", auth=_SESSION, **kw)
 
     def update_app(self, client_id: str, **patch: Any) -> Any:
-        return self._transport.request("PATCH", f"/api/me/oauth-apps/{client_id}", auth=_SESSION, json=clean(**patch))
+        return self._transport.request("PATCH", f"/api/me/oauth-apps/{enc(client_id)}", auth=_SESSION, json=clean(**patch))
 
     def delete_app(self, client_id: str, **kw: Any) -> Any:
-        return self._transport.request("DELETE", f"/api/me/oauth-apps/{client_id}", auth=_SESSION, **kw)
+        return self._transport.request("DELETE", f"/api/me/oauth-apps/{enc(client_id)}", auth=_SESSION, **kw)
 
     def rotate_secret(self, client_id: str, **kw: Any) -> Any:
-        return self._transport.request("POST", f"/api/me/oauth-apps/{client_id}/rotate-secret", auth=_SESSION, **kw)
+        return self._transport.request("POST", f"/api/me/oauth-apps/{enc(client_id)}/rotate-secret", auth=_SESSION, **kw)
 
     def connected_apps(self, **kw: Any) -> Any:
         return self._transport.request("GET", "/api/me/connected-apps", auth=_SESSION, **kw)
 
     def revoke_connected_app(self, client_id: str, **kw: Any) -> Any:
-        return self._transport.request("DELETE", f"/api/me/connected-apps/{client_id}", auth=_SESSION, **kw)
+        return self._transport.request("DELETE", f"/api/me/connected-apps/{enc(client_id)}", auth=_SESSION, **kw)
 
 
 class AsyncOAuth(AsyncAPIResource):
@@ -224,19 +224,19 @@ class AsyncOAuth(AsyncAPIResource):
         return await self._transport.request("POST", "/api/me/oauth-apps", auth=_SESSION, json=clean(**params))
 
     async def get_app(self, client_id: str, **kw: Any) -> Any:
-        return await self._transport.request("GET", f"/api/me/oauth-apps/{client_id}", auth=_SESSION, **kw)
+        return await self._transport.request("GET", f"/api/me/oauth-apps/{enc(client_id)}", auth=_SESSION, **kw)
 
     async def update_app(self, client_id: str, **patch: Any) -> Any:
-        return await self._transport.request("PATCH", f"/api/me/oauth-apps/{client_id}", auth=_SESSION, json=clean(**patch))
+        return await self._transport.request("PATCH", f"/api/me/oauth-apps/{enc(client_id)}", auth=_SESSION, json=clean(**patch))
 
     async def delete_app(self, client_id: str, **kw: Any) -> Any:
-        return await self._transport.request("DELETE", f"/api/me/oauth-apps/{client_id}", auth=_SESSION, **kw)
+        return await self._transport.request("DELETE", f"/api/me/oauth-apps/{enc(client_id)}", auth=_SESSION, **kw)
 
     async def rotate_secret(self, client_id: str, **kw: Any) -> Any:
-        return await self._transport.request("POST", f"/api/me/oauth-apps/{client_id}/rotate-secret", auth=_SESSION, **kw)
+        return await self._transport.request("POST", f"/api/me/oauth-apps/{enc(client_id)}/rotate-secret", auth=_SESSION, **kw)
 
     async def connected_apps(self, **kw: Any) -> Any:
         return await self._transport.request("GET", "/api/me/connected-apps", auth=_SESSION, **kw)
 
     async def revoke_connected_app(self, client_id: str, **kw: Any) -> Any:
-        return await self._transport.request("DELETE", f"/api/me/connected-apps/{client_id}", auth=_SESSION, **kw)
+        return await self._transport.request("DELETE", f"/api/me/connected-apps/{enc(client_id)}", auth=_SESSION, **kw)

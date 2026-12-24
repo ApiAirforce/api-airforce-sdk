@@ -71,6 +71,9 @@ class _BaseTransport:
         return headers
 
     def _url(self, path: str) -> str:
+        # An id of "." or ".." would be shortened away and reach another endpoint.
+        if any(segment in (".", "..") for segment in path.split("?")[0].split("/")):
+            raise ValueError(f"airforce: {path!r} is not a valid path: an id must not be '.' or '..'")
         return f"{self.base_url}/{path.lstrip('/')}"
 
     def _delay(self, attempt: int, retry_after: Optional[float]) -> float:

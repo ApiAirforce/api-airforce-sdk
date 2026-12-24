@@ -163,6 +163,10 @@ export class Transport {
   }
 
   private buildURL(path: string, query?: Record<string, QueryValue>): string {
+    // An id of "." or ".." would be shortened away and reach another endpoint.
+    if (/(^|\/)\.\.?(\/|$)/.test(path.split("?")[0] ?? "")) {
+      throw new TypeError(`airforce: "${path}" is not a valid path: an id must not be "." or ".."`);
+    }
     const url = new URL(
       path.startsWith("/") ? path.slice(1) : path,
       this.config.baseURL.endsWith("/")

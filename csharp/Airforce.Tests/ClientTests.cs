@@ -293,4 +293,19 @@ public class ClientTests
         }
         Assert.Equal("hello", text.ToString());
     }
+
+    [Theory]
+    [InlineData(".")]
+    [InlineData("..")]
+    public async Task DotSegment_IsRefusedBeforeAnythingIsSent(string id)
+    {
+        var handler = new MockHandler(Json(HttpStatusCode.OK, "{}"));
+        using var client = Client(handler);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => client.Keys.DeleteAsync(id));
+        Assert.Empty(handler.Requests);
+
+        await client.Keys.DeleteAsync("...");
+        Assert.Equal("/v1/keys/...", handler.Last.RequestUri!.AbsolutePath);
+    }
 }
