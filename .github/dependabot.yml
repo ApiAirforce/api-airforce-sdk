@@ -1,6 +1,7 @@
 # Dependabot version updates for the polyglot SDK (one ecosystem per language
-# subdir; csharp omitted, no top-level manifest). Library semver-major bumps
-# are filtered (handled manually); routine minor/patch land grouped weekly.
+# subdir; csharp omitted, no top-level manifest) and for the GitHub Actions.
+# Library semver-major bumps are filtered (handled manually); routine
+# minor/patch land grouped weekly.
 version: 2
 updates:
   - package-ecosystem: "npm"
@@ -108,3 +109,13 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+  # The workflows name every action by its commit. Dependabot moves the commit
+  # and the version in the comment beside it together, so a fix still arrives.
+  - package-ecosystem: "github-actions"
+    target-branch: "dev"
+    directory: "/"
+    schedule: { interval: "weekly" }
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ["*"]
