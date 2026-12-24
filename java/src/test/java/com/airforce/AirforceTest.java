@@ -345,4 +345,19 @@ class AirforceTest {
     }
     assertEquals("hello", text.toString());
   }
+
+  @Test
+  void dotSegmentIsRefusedBeforeAnythingIsSent() throws IOException {
+    AtomicReference<String> path = new AtomicReference<>();
+    Airforce client = start(ex -> {
+      path.set(ex.getRequestURI().getPath());
+      json(ex, 200, "{}");
+    });
+    for (String id : List.of(".", "..")) {
+      assertThrows(IllegalArgumentException.class, () -> client.keys().delete(id));
+    }
+    assertNull(path.get());
+    client.keys().delete("...");
+    assertEquals("/v1/keys/...", path.get());
+  }
 }

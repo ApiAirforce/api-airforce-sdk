@@ -149,6 +149,10 @@ internal sealed class Transport
 
     private string BuildUrl(string path, IDictionary<string, string?>? query)
     {
+        // An id of "." or ".." would be shortened away and reach another endpoint.
+        if (path.Split('?')[0].Split('/').Any(segment => segment is "." or ".."))
+            throw new ArgumentException(
+                $"airforce: \"{path}\" is not a valid path: an id must not be \".\" or \"..\"", nameof(path));
         var url = _baseUrl + (path.StartsWith('/') ? path : "/" + path);
         if (query == null || query.Count == 0) return url;
         var qs = new List<string>();

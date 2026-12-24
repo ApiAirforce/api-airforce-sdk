@@ -235,6 +235,16 @@ impl Client {
         stream: bool,
     ) -> Result<reqwest::Response> {
         let token = self.resolve_token(auth)?;
+        // An id of "." or ".." would be shortened away and reach another endpoint.
+        let plain = path.split('?').next().unwrap_or_default();
+        if plain
+            .split('/')
+            .any(|segment| matches!(segment, "." | ".."))
+        {
+            return Err(Error::InvalidPath(format!(
+                "{path:?} is not a valid path: an id must not be \".\" or \"..\""
+            )));
+        }
         let url = if path.starts_with('/') {
             format!("{}{}", self.inner.base_url, path)
         } else {

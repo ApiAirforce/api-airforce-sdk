@@ -395,3 +395,27 @@ func TestThreeDContent(t *testing.T) {
 		t.Fatalf("data = %q", data)
 	}
 }
+
+func TestDotSegmentIsRefusedBeforeAnythingIsSent(t *testing.T) {
+	var paths []string
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("content-type", "application/json")
+		w.Write([]byte(`{}`))
+	}, WithAPIKey("sk-air-test"))
+
+	for _, id := range []string{".", ".."} {
+		if err := client.Keys.Delete(context.Background(), id); err == nil {
+			t.Fatalf("id %q was accepted", id)
+		}
+	}
+	if len(paths) != 0 {
+		t.Fatalf("sent %v", paths)
+	}
+	if err := client.Keys.Delete(context.Background(), "..."); err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != 1 || paths[0] != "/v1/keys/..." {
+		t.Fatalf("sent %v", paths)
+	}
+}

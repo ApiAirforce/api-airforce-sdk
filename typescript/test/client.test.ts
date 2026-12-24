@@ -140,4 +140,15 @@ describe("Airforce client", () => {
     expect(headers.get("authorization")).toBe("Bearer sk-air-env");
     delete process.env.AIRFORCE_API_KEY;
   });
+
+  it("refuses an id of dots before anything is sent", async () => {
+    const { fetch, calls } = makeFetch([json(200, { deleted: true })]);
+    const client = new Airforce({ apiKey: "sk-air-test", fetch });
+    for (const id of [".", ".."]) {
+      await expect(client.keys.delete(id)).rejects.toBeInstanceOf(TypeError);
+    }
+    expect(calls).toHaveLength(0);
+    await client.keys.delete("...");
+    expect(calls[0]?.url).toBe("https://api.airforce/v1/keys/...");
+  });
 });

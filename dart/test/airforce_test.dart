@@ -224,4 +224,14 @@ void main() {
     expect(mock.requests.first.url.path, '/v1/3d/generations');
     expect(mock.requests.last.url.path, '/v1/3d/tasks/t3d_1');
   });
+
+  test('an id of dots is refused before anything is sent', () async {
+    final mock = MockClient((req) => streamed(200, '{}'));
+    for (final id in ['.', '..']) {
+      await expectLater(client(mock).keys.delete(id), throwsArgumentError);
+    }
+    expect(mock.requests, isEmpty);
+    await client(mock).keys.delete('...');
+    expect(mock.requests.last.url.path, '/v1/keys/...');
+  });
 }

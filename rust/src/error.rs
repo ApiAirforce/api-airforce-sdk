@@ -25,6 +25,9 @@ pub enum Error {
     /// A required credential (API key or session token) was not configured.
     #[error("airforce: {0}")]
     MissingCredential(String),
+    /// An id that cannot be part of an address; nothing was sent.
+    #[error("airforce: {0}")]
+    InvalidPath(String),
     /// No HTTP response was received (DNS, TCP, TLS, transport failure).
     #[error("airforce: connection error: {0}")]
     Connection(String),
