@@ -855,7 +855,8 @@ jobs:
               stuecke, usage, probe, grund, tier = [], {}, [], "", None
               # `fertig` records whether the stream ended PROPERLY.
               # `kaputt` counts events that could not be read.
-              fertig, kaputt = False, 0
+              # `abbruch` haelt den ersten finish_reason ausser `stop` fest; er bleibt stehen.
+              fertig, kaputt, abbruch = False, 0, ""
               # 180 s applies here per READ, not to the whole call:
               # as long as bytes arrive, it keeps going. An answer may therefore
               # take ten minutes - it just must not stay silent for three.
@@ -920,19 +921,14 @@ jobs:
                       if nutz == "[DONE]":
                           fertig = True
                           break
+                      if len(probe) < 3:
+                          probe.append(nutz[:300])
                       try:
                           brocken = json.loads(nutz)
                       except ValueError:
-                          # NOTHING MORE FOLLOWS HERE. `_ereignisse` reads
-                          # COMPLETE lines and whole events - half a JSON object
-                          # cannot arrive, and the next chunk brings
-                          # nothing more. Whatever fails here
-                          # is gone for good. Count it instead of hiding it:
-                          # below, it decides the fallback.
+                          # Unlesbare Ereignisse zaehlen statt verschweigen; unten vor der Leer-Pruefung gemeldet.
                           kaputt += 1
                           continue
-                      if len(probe) < 3:
-                          probe.append(nutz[:300])
                       _f = _relay_fehler(brocken)
                       if _f:
                           # An error object in the stream is not an empty stream.
@@ -943,13 +939,14 @@ jobs:
                           usage = brocken["usage"]
                       tier = brocken.get("service_tier") or tier
                       for w in brocken.get("choices") or []:
-                          # RECORD THE FINISH REASON. If it is
-                          # `content_filter` or `length`, the answer was
-                          # complete and therefore PAID FOR - then the log
-                          # below says why it was empty, instead of someone
-                          # having to guess again.
-                          if w.get("finish_reason"):
-                              grund = w["finish_reason"]
+                          # `stop` beendet ordentlich, auch ohne [DONE]; jeder andere Grund bleibt stehen.
+                          fr = w.get("finish_reason")
+                          if fr:
+                              grund = fr
+                              if fr == "stop":
+                                  fertig = True
+                              elif not abbruch:
+                                  abbruch = fr
                           # Not only `delta.content`: a relay that passes a
                           # non-streaming call through puts the text
                           # into `message.content`. Take both forms
@@ -972,30 +969,27 @@ jobs:
                                   stuecke.append(teil)
                                   break
               text = "".join(stuecke)
+              if kaputt:
+                  # Unlesbare Ereignisse VOR der Leer-Pruefung melden: ein Strom
+                  # nur aus kaputten Ereignissen zeigt so Anzahl und Rohprobe.
+                  raise _StromUnbrauchbar(
+                      "%d unlesbare Ereignisse im Strom (Erste Brocken: %r)"
+                      % (kaputt, probe))
               if not text.strip():
-                  # NO SILENT PASS, BUT NO TOTAL FAILURE EITHER.
-                  # Measured on 25 August: the relay accepts `stream: true`
-                  # but delivers no text. Which shape it sends instead
-                  # is in the log from now on - that is the
-                  # only way to see it instead of guessing it.
+                  # Kein stilles Durchwinken: Abschlussgrund und Rohprobe ins Protokoll.
                   print("Strom ohne Inhalt (grund=%r, usage=%s). "
                         "Erste Brocken: %r"
                         % (grund, bool(usage), probe),
                         file=sys.stderr)
                   raise _StromUnbrauchbar("Strom ohne Inhalt")
+              if abbruch:
+                  raise _StromUnbrauchbar(
+                      "Strom endete unvollstaendig (grund=%r) nach %d Zeichen"
+                      % (abbruch, len(text)))
               if not fertig:
-                  # EOF IS NOT A COMPLETION. Without `[DONE]` there is text here,
-                  # but only the beginning - if a layer cuts the
-                  # stream after a few deltas, the result looks like
-                  # "little found". Exactly the confusion this
-                  # reviewer is built against. Better slow and complete.
+                  # EOF ohne [DONE] oder finish_reason="stop" ist ein abgeschnittener Strom.
                   raise _StromUnbrauchbar(
                       "Strom endete ohne [DONE] nach %d Zeichen" % len(text))
-              if kaputt:
-                  # An unreadable event may have carried text that
-                  # is now missing. A review with holes is worse
-                  # than a slow one.
-                  raise _StromUnbrauchbar("%d unlesbare Ereignisse im Strom" % kaputt)
               return {"choices": [{"message": {"content": text}}], "usage": usage,
                       "service_tier": tier}
 
