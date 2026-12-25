@@ -31,7 +31,7 @@ public sealed class ImagesResource : Resource
     }
 }
 
-/// <summary>Audio — TTS, music, SFX, transcription, dubbing, voices (<c>/v1/audio/*</c>).</summary>
+/// <summary>Audio — TTS, music, SFX, transcription, translation, dubbing, voices (<c>/v1/audio/*</c>).</summary>
 public sealed class AudioResource : Resource
 {
     internal AudioResource(Transport t) : base(t) { }
@@ -48,6 +48,10 @@ public sealed class AudioResource : Resource
     public Task<JsonNode?> TranscriptionsAsync(string model, byte[] file, string filename,
         IDictionary<string, string>? extra = null, CancellationToken ct = default)
         => MultipartJsonAsync("/v1/audio/transcriptions", Fields(model, extra), ("file", filename, file), ct);
+
+    public Task<JsonNode?> TranslationsAsync(string model, byte[] file, string filename,
+        IDictionary<string, string>? extra = null, CancellationToken ct = default)
+        => MultipartJsonAsync("/v1/audio/translations", Fields(model, extra), ("file", filename, file), ct);
 
     public Task<byte[]> AudioIsolationAsync(string model, byte[] file, string filename, string? output = null,
         CancellationToken ct = default)

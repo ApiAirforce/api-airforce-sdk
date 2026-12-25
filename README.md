@@ -29,7 +29,7 @@ existing client at it — but these SDKs add the gateway-specific power on top:
   iterators in every language.
 - 🧮 **Embeddings** — OpenAI-compatible `/v1/embeddings` with the same smart routing and
   fallback, billed on input tokens only.
-- 🎨 **Media** — image, audio (TTS / music / SFX / transcription / dubbing), video
+- 🎨 **Media** — image, audio (TTS / music / SFX / transcription / translation / dubbing), video
   generation and voice cloning.
 - 🔔 **Notifications** — preferences, the in-app feed, and delivery-channel linking.
 - 🏢 **Organizations** — team self-service: members, roles, invites, org-scoped API keys

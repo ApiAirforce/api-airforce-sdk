@@ -236,6 +236,40 @@ func TestImagesEditSendsMultipart(t *testing.T) {
 	}
 }
 
+func TestAudioTranslationsSendsMultipart(t *testing.T) {
+	var gotPath, gotAuth, gotModel, gotFmt, gotFilename string
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Errorf("parse: %v", err)
+		}
+		gotModel = r.FormValue("model")
+		gotFmt = r.FormValue("response_format")
+		if files := r.MultipartForm.File["file"]; len(files) > 0 {
+			gotFilename = files[0].Filename
+		}
+		w.Header().Set("content-type", "application/json")
+		w.Write([]byte(`{"text":"Hello, world."}`))
+	}, WithAPIKey("sk-air-test"))
+
+	res, err := client.Audio.Translations(context.Background(), "whisper-1", []byte("MP3"), "clip.mp3", map[string]string{
+		"response_format": "json",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/v1/audio/translations" || gotAuth != "Bearer sk-air-test" {
+		t.Fatalf("path=%q auth=%q", gotPath, gotAuth)
+	}
+	if gotModel != "whisper-1" || gotFmt != "json" || gotFilename != "clip.mp3" {
+		t.Fatalf("model=%q fmt=%q file=%q", gotModel, gotFmt, gotFilename)
+	}
+	if res["text"] != "Hello, world." {
+		t.Fatalf("res = %+v", res)
+	}
+}
+
 func TestModelsRetrieveKeepsSlashes(t *testing.T) {
 	var gotPath, gotAuth string
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {

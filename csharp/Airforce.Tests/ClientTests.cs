@@ -141,6 +141,25 @@ public class ClientTests
     }
 
     [Fact]
+    public async Task AudioTranslations_SendsMultipart()
+    {
+        var handler = new MockHandler(Json(HttpStatusCode.OK, "{\"text\":\"Hello, world.\"}"));
+        using var client = Client(handler);
+
+        var res = await client.Audio.TranslationsAsync("whisper-1", new byte[] { 1, 2, 3 }, "clip.mp3",
+            new Dictionary<string, string> { ["response_format"] = "json" });
+
+        Assert.Equal("Hello, world.", res!["text"]!.GetValue<string>());
+        Assert.Equal("/v1/audio/translations", handler.Last.RequestUri!.AbsolutePath);
+        Assert.Equal("Bearer sk-air-test", handler.Last.Headers.Authorization!.ToString());
+        var body = handler.LastBody!;
+        Assert.Contains("name=\"file\"", body);
+        Assert.Contains("filename=\"clip.mp3\"", body);
+        Assert.Contains("whisper-1", body);
+        Assert.Contains("response_format", body);
+    }
+
+    [Fact]
     public async Task ModelsRetrieve_KeepsSlashesAndSendsNoAuth()
     {
         var handler = new MockHandler(Json(HttpStatusCode.OK,
