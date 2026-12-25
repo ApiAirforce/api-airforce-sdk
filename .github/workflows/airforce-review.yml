@@ -1,0 +1,130 @@
+name: Airforce review
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, synchronize]
+    branches: [dev, test, main]
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    if: >-
+      (github.event_name == 'pull_request' &&
+        !github.event.pull_request.draft &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' &&
+        contains(github.event.comment.body, '@airforce-review-bot') &&
+        github.event.comment.user.type != 'Bot' &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
+          github.event.comment.author_association)) ||
+      (github.event_name == 'pull_request_review_comment' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        contains(github.event.comment.body, '@airforce-review-bot') &&
+        github.event.comment.user.type != 'Bot' &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
+          github.event.comment.author_association)) ||
+      (github.event_name == 'issues' &&
+        contains(github.event.issue.body, '@airforce-review-bot') &&
+        github.event.issue.user.type != 'Bot' &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
+          github.event.issue.author_association))
+    concurrency:
+      group: airforce-review-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Mint bot token
+        id: bot
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.AIRFORCE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.AIRFORCE_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+
+      - name: Checkout repository (fast shallow)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+          token: ${{ steps.bot.outputs.token }}
+          persist-credentials: false
+
+      - name: Fetch review binary and central config snapshot
+        id: prep
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          BIN_REPO: ${{ vars.REVIEW_BINARY_REPO }}
+          CFG_REPO: ${{ vars.REVIEW_CONFIG_REPO }}
+          CFG_PATH: ${{ vars.REVIEW_CONFIG_PATH }}
+        run: |
+          set -euo pipefail
+          ARCH="$(uname -m)"
+          case "$ARCH" in
+            x86_64) GOARCH=amd64 ;;
+            aarch64|arm64) GOARCH=arm64 ;;
+            *) echo "unsupported arch: $ARCH" >&2; exit 1 ;;
+          esac
+          BIN="${RUNNER_TEMP}/review-bot"
+          gh release download v0 -R "$BIN_REPO" -p "review-bot-linux-${GOARCH}" -O "$BIN" --clobber
+          chmod 0755 "$BIN"
+          CFG_SNAPSHOT="${RUNNER_TEMP}/central-config.yaml"
+          "$BIN" fetch-config             --config-repo "$CFG_REPO"             --config-ref main             --config-path "$CFG_PATH"             --out "$CFG_SNAPSHOT"
+          {
+            echo "binary=$BIN"
+            echo "config=$CFG_SNAPSHOT"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Mark review start
+        id: started
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          BIN: ${{ steps.prep.outputs.binary }}
+          CFG: ${{ steps.prep.outputs.config }}
+        run: |
+          set -euo pipefail
+          "$BIN" start --config "$CFG"
+
+      - name: Run review agent
+        id: agent
+        if: steps.started.outputs.should_run == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          BIN: ${{ steps.prep.outputs.binary }}
+          CFG: ${{ steps.prep.outputs.config }}
+          REVIEW_LLM_BASE_URL: ${{ secrets.PULLFROG_BASE_URL || '' }}
+          REVIEW_LLM_API_KEY: ${{ secrets.PULLFROG_API_KEY || '' }}
+          REVIEW_FALLBACK_LLM_API_KEY: ${{ secrets.CLIPROXY_API_KEY || '' }}
+          REVIEW_STANDING_INSTRUCTIONS: ${{ vars.REVIEW_STANDING_INSTRUCTIONS }}
+        run: |
+          set -euo pipefail
+          "$BIN" run --config "$CFG" --repo-dir .
+
+      - name: Report review verdict
+        if: always() && steps.started.outputs.should_run == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          BIN: ${{ steps.prep.outputs.binary }}
+          CFG: ${{ steps.prep.outputs.config }}
+          AGENT_OUTCOME: ${{ steps.agent.outcome }}
+          STARTED_AT: ${{ steps.started.outputs.at }}
+          CHECK_ID: ${{ steps.started.outputs.check_id }}
+          CHECK_SHA: ${{ steps.started.outputs.check_sha }}
+        run: |
+          set -euo pipefail
+          ARGS=(verdict --config "$CFG" --agent-outcome "$AGENT_OUTCOME" --check-id "${CHECK_ID:-0}")
+          if [ -n "$STARTED_AT" ]; then ARGS+=(--started-at "$STARTED_AT"); fi
+          if [ -n "$CHECK_SHA" ]; then ARGS+=(--check-sha "$CHECK_SHA"); fi
+          "$BIN" "${ARGS[@]}"

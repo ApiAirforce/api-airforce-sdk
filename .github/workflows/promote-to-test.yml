@@ -698,6 +698,72 @@ jobs:
                           return True
                   return False
 
+              _airforce_check_cache = {}
+              _airforce_pr_commits_cache = {}
+
+              def _airforce_gh_list(path):
+                  pages = gh_json(path, "--paginate", "--slurp") or []
+                  if pages and isinstance(pages[0], list):
+                      return [item for page in pages for item in page]
+                  return pages if isinstance(pages, list) else []
+
+              def _airforce_review_check_passed(check_sha):
+                  if not check_sha:
+                      return False
+                  if check_sha in _airforce_check_cache:
+                      return _airforce_check_cache[check_sha]
+                  pages = gh_json(
+                      "repos/%s/commits/%s/check-runs?check_name=airforce-review&per_page=100"
+                      % (REPO, check_sha), "--paginate", "--slurp")
+                  if pages is None:
+                      _airforce_check_cache[check_sha] = False
+                      return False
+                  runs = []
+                  for page in (pages if isinstance(pages, list) else [pages]):
+                      if isinstance(page, dict):
+                          runs.extend(page.get("check_runs") or [])
+                  bot_runs = [
+                      r for r in runs
+                      if ((r.get("app") or {}).get("slug") == "airforce-review-bot"
+                          and r.get("name") == "airforce-review")
+                  ]
+                  passed = False
+                  if bot_runs:
+                      bot_runs.sort(key=lambda r: (
+                          r.get("started_at") or "",
+                          r.get("completed_at") or "",
+                          r.get("id") or 0,
+                      ))
+                      newest = bot_runs[-1]
+                      passed = (newest.get("status") == "completed"
+                                and newest.get("conclusion") == "success")
+                  _airforce_check_cache[check_sha] = passed
+                  return passed
+
+              def commit_passed_airforce_review(sha):
+                  if _airforce_review_check_passed(sha):
+                      return True
+                  for p in _airforce_gh_list(
+                          "repos/%s/commits/%s/pulls?per_page=100" % (REPO, sha)):
+                      base_repo = ((p.get("base") or {}).get("repo") or {}).get("full_name")
+                      base_ref = (p.get("base") or {}).get("ref") or ""
+                      nr = p.get("number")
+                      head_sha = (p.get("head") or {}).get("sha") or ""
+                      if not (p.get("merged_at") and nr and base_repo == REPO
+                              and base_ref in ("dev", "test", "main") and head_sha):
+                          continue
+                      if not _airforce_review_check_passed(head_sha):
+                          continue
+                      if sha == head_sha:
+                          return True
+                      if nr not in _airforce_pr_commits_cache:
+                          pr_commits = _airforce_gh_list(
+                              "repos/%s/pulls/%s/commits?per_page=100" % (REPO, nr))
+                          _airforce_pr_commits_cache[nr] = {c.get("sha") for c in pr_commits}
+                      if sha in _airforce_pr_commits_cache[nr]:
+                          return True
+                  return False
+
               for sha, author, subject in entries:
                   if commit_is_trusted_bot(sha):
                       continue
@@ -713,6 +779,8 @@ jobs:
                   files = (git("show", "--name-only", "--format=",
                                "--first-parent", "-m", sha) or "").splitlines()
                   if not any(d.endswith(CODE) for d in files):
+                      continue
+                  if commit_passed_airforce_review(sha):
                       continue
 
                   # THE REVIEW COUNTS, WHEREVER IT IS (2026-08-25).
