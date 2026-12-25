@@ -37,7 +37,12 @@ jobs:
         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
           github.event.issue.author_association))
     concurrency:
-      group: airforce-review-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}
+      group: >-
+        airforce-review-${{
+          github.event_name == 'pull_request' &&
+          format('pr-{0}', github.event.pull_request.number) ||
+          format('mention-{0}', github.event.issue.number || github.event.pull_request.number || github.ref)
+        }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 20
