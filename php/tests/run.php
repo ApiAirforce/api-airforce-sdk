@@ -167,6 +167,13 @@ eq(str_contains($sent, 'filename="a.png"'), true, 'images edit first file name')
 eq(str_contains($sent, 'name="mask"; filename="m.png"'), true, 'images edit mask part');
 eq(str_contains($sent, 'add a hat'), true, 'images edit prompt field');
 
+// 8d. an uploaded file's name stays inside its part header
+$mock = new MockSender(static fn () => jsonResp(200, '{"created":1,"data":[]}'));
+$client = new Client(apiKey: 'sk-air-test', baseUrl: 'https://api.airforce', sender: $mock);
+$client->images->edit('img-1', 'add a hat', [['filename' => "a\"b\r\nX-Injected: 1", 'data' => "\x01"]]);
+$sent = (string) $mock->requests[0]['body'];
+eq(str_contains($sent, "filename=\"a%22b%0D%0AX-Injected: 1\"\r\n"), true, 'uploaded file name is escaped');
+
 // 8a. models->retrieve keeps slashes in the id and sends no auth
 $mock = new MockSender(static fn () => jsonResp(200, '{"id":"BAAI/bge-reranker-v2-m3","object":"model"}'));
 $client = new Client(apiKey: 'sk-air-test', baseUrl: 'https://api.airforce', sender: $mock);

@@ -51,6 +51,18 @@ def test_images_edit_sends_one_part_per_image_plus_mask():
     assert res["data"][0]["url"] == "https://example.com/out.png"
 
 
+def test_an_uploaded_file_name_stays_inside_its_part_header():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = request.content
+        return httpx.Response(200, json={"text": "hi"})
+
+    client = client_with(handler, api_key="sk-air-test")
+    client.audio.transcriptions(model="stt-1", file=b"1", filename='a"b\r\nX-Injected: 1')
+    assert b'filename="a%22b%0D%0AX-Injected: 1"\r\n' in seen["body"]
+
+
 # --- Models retrieve -----------------------------------------------------------
 
 def test_models_retrieve_keeps_slashes_and_returns_the_model():

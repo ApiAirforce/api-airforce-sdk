@@ -13,18 +13,23 @@ const _retryable = {408, 429, 500, 502, 503, 504};
 
 typedef MultipartFile = ({String field, String filename, List<int> data});
 
+/// Escapes a field or file name for a part header the way browsers do: a quote
+/// would end the name, a line break would start a new header.
+String _partName(String name) =>
+    name.replaceAll('"', '%22').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+
 ({List<int> body, String contentType}) buildMultipart(
     Map<String, String> fields, List<MultipartFile> files) {
-  final boundary = 'airforceBoundary${DateTime.now().microsecondsSinceEpoch}${Random().nextInt(1 << 32)}';
+  final boundary = 'airforceBoundary${DateTime.now().microsecondsSinceEpoch}${Random.secure().nextInt(0x100000000)}';
   final body = <int>[];
   void write(String s) => body.addAll(utf8.encode(s));
 
   fields.forEach((key, value) {
-    write('--$boundary\r\nContent-Disposition: form-data; name="$key"\r\n\r\n$value\r\n');
+    write('--$boundary\r\nContent-Disposition: form-data; name="${_partName(key)}"\r\n\r\n$value\r\n');
   });
   for (final file in files) {
     write('--$boundary\r\nContent-Disposition: form-data; name="${file.field}"; '
-        'filename="${file.filename}"\r\nContent-Type: application/octet-stream\r\n\r\n');
+        'filename="${_partName(file.filename)}"\r\nContent-Type: application/octet-stream\r\n\r\n');
     body.addAll(file.data);
     write('\r\n');
   }
