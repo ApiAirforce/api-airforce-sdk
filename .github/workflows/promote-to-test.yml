@@ -698,6 +698,101 @@ jobs:
                           return True
                   return False
 
+              _airforce_check_cache = {}
+              _airforce_pr_commits_cache = {}
+              _AIRFORCE_EXT_ID_RE = re.compile(r"^(\d+):(\d+):(\d+)(:pub)?$")
+
+              def _airforce_gh_list(path):
+                  pages = gh_json(path, "--paginate", "--slurp")
+                  if pages is None:
+                      return None
+                  if pages and isinstance(pages[0], list):
+                      return [item for page in pages for item in page]
+                  return pages if isinstance(pages, list) else []
+
+              def _airforce_check_runs(check_sha):
+                  if not check_sha:
+                      return []
+                  if check_sha in _airforce_check_cache:
+                      return _airforce_check_cache[check_sha]
+                  pages = gh_json(
+                      "repos/%s/commits/%s/check-runs?check_name=airforce-review&per_page=100"
+                      % (REPO, check_sha), "--paginate", "--slurp")
+                  if pages is None:
+                      _airforce_check_cache[check_sha] = None
+                      return None
+                  runs = []
+                  for page in (pages if isinstance(pages, list) else [pages]):
+                      if isinstance(page, dict):
+                          runs.extend(page.get("check_runs") or [])
+                  bot_runs = [
+                      r for r in runs
+                      if ((r.get("app") or {}).get("slug") == "airforce-review-bot"
+                          and r.get("name") == "airforce-review")
+                  ]
+                  _airforce_check_cache[check_sha] = bot_runs
+                  return bot_runs
+
+              def _airforce_standing_verdict(check_sha, pr_num=None):
+                  bot_runs = _airforce_check_runs(check_sha)
+                  if bot_runs is None:
+                      return "blocked"
+                  if not bot_runs:
+                      return "missing"
+                  if pr_num is not None:
+                      want_pr = str(pr_num)
+                      if not any(
+                          (m := _AIRFORCE_EXT_ID_RE.match(r.get("external_id") or ""))
+                          and m.group(3) == want_pr
+                          for r in bot_runs
+                      ):
+                          return "missing"
+                  top_id = max(bot_runs, key=lambda r: r.get("id") or 0)
+                  completed = [r for r in bot_runs if r.get("status") == "completed"]
+                  if not completed:
+                      return "blocked"
+                  top_done = max(
+                      completed,
+                      key=lambda r: (r.get("completed_at") or "", r.get("id") or 0),
+                  )
+                  if (top_id.get("status") == "completed"
+                          and top_id.get("conclusion") == "success"
+                          and top_done.get("conclusion") == "success"):
+                      return "passed"
+                  return "blocked"
+
+              def commit_airforce_review_state(sha):
+                  if _airforce_standing_verdict(sha) == "blocked":
+                      return "blocked"
+                  pulls = _airforce_gh_list(
+                      "repos/%s/commits/%s/pulls?per_page=100" % (REPO, sha))
+                  if pulls is None:
+                      return "blocked"
+                  saw_passed = False
+                  for p in pulls:
+                      base_repo = ((p.get("base") or {}).get("repo") or {}).get("full_name")
+                      base_ref = (p.get("base") or {}).get("ref") or ""
+                      nr = p.get("number")
+                      head_sha = (p.get("head") or {}).get("sha") or ""
+                      if not (p.get("merged_at") and nr and base_repo == REPO
+                              and base_ref in ("dev", "test", "main") and head_sha):
+                          continue
+                      if sha != head_sha:
+                          if nr not in _airforce_pr_commits_cache:
+                              pr_commits = _airforce_gh_list(
+                                  "repos/%s/pulls/%s/commits?per_page=100" % (REPO, nr))
+                              if pr_commits is None:
+                                  return "blocked"
+                              _airforce_pr_commits_cache[nr] = {c.get("sha") for c in pr_commits}
+                          if sha not in _airforce_pr_commits_cache[nr]:
+                              continue
+                      verdict = _airforce_standing_verdict(head_sha, pr_num=nr)
+                      if verdict == "blocked":
+                          return "blocked"
+                      if verdict == "passed":
+                          saw_passed = True
+                  return "passed" if saw_passed else "missing"
+
               for sha, author, subject in entries:
                   if commit_is_trusted_bot(sha):
                       continue
@@ -713,6 +808,10 @@ jobs:
                   files = (git("show", "--name-only", "--format=",
                                "--first-parent", "-m", sha) or "").splitlines()
                   if not any(d.endswith(CODE) for d in files):
+                      continue
+                  af_state = commit_airforce_review_state(sha)
+                  if af_state == "blocked":
+                      without.append((sha, subject))
                       continue
 
                   # THE REVIEW COUNTS, WHEREVER IT IS (2026-08-25).
@@ -797,6 +896,8 @@ jobs:
                           "repos/%s/commits/%s/comments?per_page=100"
                           % (REPO, review_head))
                   if not found:
+                      if af_state == "passed":
+                          continue
                       without.append((sha, subject))
                       continue
 
@@ -886,9 +987,8 @@ jobs:
                   for sha, subject in without:
                       lines.append("- `%s` %s" % (sha[:8], subject))
                   lines += ["",
-                            "Catching up: at the PR `gh workflow run review.yml --ref dev"
-                            " -f pr=<NR>`, without a PR `gh workflow run review-push.yml"
-                            " --ref dev -f sha=<SHA>`.", ""]
+                            "Catching up: comment `@airforce-review-bot` on the PR"
+                            " (or re-run the `Airforce review` check on the head commit).", ""]
               report("`dev` is green, but the review is not complete.", lines)
               sys.exit(0)
 
