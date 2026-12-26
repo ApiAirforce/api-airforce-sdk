@@ -134,7 +134,8 @@ jobs:
           WR_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           python3 - <<'PYEOF'
-          import json, os, re, subprocess, sys, time
+          import http.client, json, os, re, subprocess, sys, time
+          from urllib.parse import urlsplit
 
           REPO = os.environ["REPO"]
           ISSUE_TITLE = os.environ["ISSUE_TITLE"]
@@ -145,6 +146,17 @@ jobs:
           CODE = (".rs", ".ts", ".tsx", ".js", ".mjs", ".py", ".sql", ".toml",
                   ".yml", ".yaml", ".json")
           SEP = "\x1f"
+          _GH_TOKEN = os.environ.get("GH_TOKEN") or ""
+          _GH_HEADERS = {
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "airforce-promote-to-test",
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+          if _GH_TOKEN:
+              _GH_HEADERS["Authorization"] = "Bearer " + _GH_TOKEN
+          _GH_CONN = [None]
+          _GH_CACHE = {}
+          _LINK_NEXT = re.compile(r'<([^>]+)>;\s*rel="next"')
 
           def git(*a, check=True):
               r = subprocess.run(["git", *a], capture_output=True, text=True)
@@ -155,24 +167,78 @@ jobs:
                   return None
               return r.stdout.strip()
 
+          def _gh_get_page(req_path):
+              last_err = ""
+              for attempt in range(3):
+                  conn = _GH_CONN[0]
+                  if conn is None:
+                      conn = http.client.HTTPSConnection("api.github.com", timeout=30)
+                      _GH_CONN[0] = conn
+                  try:
+                      conn.request("GET", req_path, headers=_GH_HEADERS)
+                      resp = conn.getresponse()
+                      body = resp.read()
+                      status = resp.status
+                      link = resp.getheader("Link") or ""
+                      if 200 <= status < 300:
+                          return status, body, link
+                      last_err = "HTTP %d: %s" % (status, body.decode("utf-8", "replace").strip()[:240])
+                      if status >= 500 and attempt < 2:
+                          time.sleep(0.5 * (attempt + 1))
+                          continue
+                      return status, body, link
+                  except (http.client.HTTPException, OSError) as exc:
+                      last_err = "%s: %s" % (type(exc).__name__, exc)
+                      try:
+                          conn.close()
+                      except Exception:
+                          pass
+                      _GH_CONN[0] = None
+                      if attempt < 2:
+                          time.sleep(0.5 * (attempt + 1))
+                          continue
+              return 0, last_err.encode("utf-8"), ""
+
           def gh_json(path, *extra, loud=False):
-              r = subprocess.run(["gh", "api", path, *extra],
-                                 capture_output=True, text=True)
-              if r.returncode != 0:
-                  # `loud` for the queries whose failure would DISTORT the
-                  # verdict instead of merely shortening it. A silent None
-                  # looked here like "no check found" and so like "still
-                  # running" - the run was green and had checked nothing.
-                  if loud:
-                      print("::error::gh api %s -> %s"
-                            % (path, (r.stderr or r.stdout).strip()[:300]))
-                  return None
-              try:
-                  return json.loads(r.stdout)
-              except Exception:
-                  if loud:
-                      print("::error::gh api %s did not return JSON" % path)
-                  return None
+              cacheable = "state=open" not in path
+              key = (path, extra)
+              if cacheable and key in _GH_CACHE:
+                  return _GH_CACHE[key]
+              paginate = "--paginate" in extra
+              slurp = "--slurp" in extra
+              req_path = path if path.startswith("/") else "/" + path
+              pages = []
+              while True:
+                  status, body, link = _gh_get_page(req_path)
+                  if not (200 <= status < 300):
+                      if loud:
+                          print("::error::gh api %s -> HTTP %s %s"
+                                % (path, status, body.decode("utf-8", "replace").strip()[:300]))
+                      return None
+                  try:
+                      parsed = json.loads(body.decode("utf-8"))
+                  except Exception:
+                      if loud:
+                          print("::error::gh api %s did not return JSON" % path)
+                      return None
+                  if not paginate:
+                      if cacheable:
+                          _GH_CACHE[key] = parsed
+                      return parsed
+                  pages.append(parsed)
+                  match = _LINK_NEXT.search(link)
+                  if not match:
+                      break
+                  parts = urlsplit(match.group(1))
+                  if parts.scheme != "https" or parts.netloc != "api.github.com":
+                      if loud:
+                          print("::error::gh api %s returned unexpected next host %s" % (path, parts.netloc))
+                      return None
+                  req_path = parts.path + (("?" + parts.query) if parts.query else "")
+              result = pages if slurp else [item for page in pages for item in (page if isinstance(page, list) else [page])]
+              if cacheable:
+                  _GH_CACHE[key] = result
+              return result
 
           def report(reason, lines):
               """One issue instead of a red run - see the header."""

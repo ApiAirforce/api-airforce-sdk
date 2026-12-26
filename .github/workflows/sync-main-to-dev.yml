@@ -33,17 +33,30 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
+      - name: Check whether main is ahead of dev
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          AHEAD=$(gh api "repos/$GITHUB_REPOSITORY/compare/dev...main" --jq .ahead_by)
+          echo "main is $AHEAD commit(s) ahead of dev"
+          echo "ahead=$AHEAD" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.check.outputs.ahead != '0'
         with:
           fetch-depth: 0
           ref: dev
 
       - name: Identity for the merge commit
+        if: steps.check.outputs.ahead != '0'
         run: |
           git config user.name  "airforce-sync-bot"
           git config user.email "sync-bot@api.airforce"
 
       - name: Merge main into dev
+        if: steps.check.outputs.ahead != '0'
         id: merge
         env:
           # NEW (2026-08-25): this step now opens a PR itself and needs
