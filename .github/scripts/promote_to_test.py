@@ -255,7 +255,29 @@ def open_high_findings(required: set[int], answers: list[tuple[set[int], bool]])
     return required - closed
 
 
-def reviews_with_open_high(found, answers_for, deferred_for):
+def is_incomplete_bot_entry(entry: dict, sha: str) -> bool:
+    user = entry.get("user") or {}
+    if user.get("type") != "Bot" or user.get("login") != REVIEW_BOT:
+        return False
+    text = entry.get("body") or ""
+    lines = text.splitlines()
+    has_incomplete = any(marker in lines for marker in incomplete_review_markers(sha)) or legacy_review_incomplete(text)
+    has_complete = any(marker in lines for marker in complete_review_markers(sha))
+    return has_incomplete and (has_complete or any(marker in lines for marker in incomplete_review_markers(sha)))
+
+
+def filter_latest_legacy_attempts(complete_entries: list[dict], incomplete_entries: list[dict]) -> list[dict]:
+    """Fail closed if a newer incomplete legacy attempt supersedes the newest complete review."""
+    if not complete_entries or not incomplete_entries:
+        return complete_entries
+    newest_complete = max((e.get("created_at") or "" for e in complete_entries), default="")
+    newest_incomplete = max((e.get("created_at") or "" for e in incomplete_entries), default="")
+    if newest_incomplete >= newest_complete:
+        return []
+    return complete_entries
+
+
+def reviews_with_open_high(found, answers_for, deferred_for, *, allow_out_of_scope: bool = True):
     result = []
     for review in sorted(found, key=lambda r: r.get("created_at") or ""):
         body = review.get("body") or ""
@@ -263,7 +285,7 @@ def reviews_with_open_high(found, answers_for, deferred_for):
             continue
         answers = answers_for(review)
         still_open = open_high_findings(high_finding_numbers(body), answers)
-        deferred = still_open & set(deferred_for(review))
+        deferred = (still_open & set(deferred_for(review))) if allow_out_of_scope else set()
         if still_open:
             result.append((review, sorted(still_open - deferred), sorted(deferred)))
     return result
@@ -349,9 +371,25 @@ def airforce_standing_verdict(bot_runs, pr_num=None) -> str:
     return "blocked"
 
 
+DEFAULT_ISSUE_TITLE = "dev blocked from promoting to test"
+LEGACY_ISSUE_TITLE = "dev kommt nicht nach test"
+
+
+def find_gate_issue(issues: list[dict], issue_title: str) -> tuple[int | None, bool]:
+    """Locate the open blocker issue, migrating an existing legacy title if present."""
+    for item in issues:
+        if "pull_request" not in item and item.get("title") == issue_title:
+            return item["number"], False
+    if issue_title != LEGACY_ISSUE_TITLE:
+        for item in issues:
+            if "pull_request" not in item and item.get("title") == LEGACY_ISSUE_TITLE:
+                return item["number"], True
+    return None, False
+
+
 def main() -> None:
     repo = os.environ["REPO"]
-    issue_title = os.environ.get("ISSUE_TITLE") or "dev kommt nicht nach test"
+    issue_title = os.environ.get("ISSUE_TITLE") or DEFAULT_ISSUE_TITLE
     event = os.environ.get("EVENT") or ""
     wr_branch = os.environ.get("WR_BRANCH") or ""
     required_checks = [
@@ -360,6 +398,7 @@ def main() -> None:
         if line.strip()
     ]
     review_required = (os.environ.get("REVIEW_REQUIRED") or "yes").lower() == "yes"
+    allow_out_of_scope = (os.environ.get("ALLOW_OUT_OF_SCOPE") or "true").lower() == "true"
 
     def report(reason: str, lines: list[str]) -> None:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
@@ -373,20 +412,12 @@ def main() -> None:
             "_It is not a defect of this workflow, but the state of `dev`._",
         ]
         old = gh_json("repos/%s/issues?state=open&per_page=100" % repo) or []
-        number = next(
-            (
-                i["number"]
-                for i in old
-                if i.get("title") == issue_title and "pull_request" not in i
-            ),
-            None,
-        )
+        number, legacy = find_gate_issue(old, issue_title)
         if number:
-            subprocess.run(
-                ["gh", "issue", "edit", str(number), "-R", repo, "--body", "\n".join(body)],
-                capture_output=True,
-                text=True,
-            )
+            cmd = ["gh", "issue", "edit", str(number), "-R", repo, "--body", "\n".join(body)]
+            if legacy:
+                cmd += ["--title", issue_title]
+            subprocess.run(cmd, capture_output=True, text=True)
         else:
             subprocess.run(
                 [
@@ -399,14 +430,7 @@ def main() -> None:
 
     def close_issue(text: str) -> None:
         old = gh_json("repos/%s/issues?state=open&per_page=100" % repo) or []
-        number = next(
-            (
-                i["number"]
-                for i in old
-                if i.get("title") == issue_title and "pull_request" not in i
-            ),
-            None,
-        )
+        number, _legacy = find_gate_issue(old, issue_title)
         if number:
             subprocess.run(
                 ["gh", "issue", "close", str(number), "-R", repo, "--comment", text],
@@ -781,6 +805,7 @@ def main() -> None:
                 for c in comm
             )
             found = [c for c in comm if is_complete_bot_comment(c, sha)]
+            incomplete_attempts = [c for c in comm if is_incomplete_bot_entry(c, sha)]
             commit_pulls = paginated_gh("repos/%s/commits/%s/pulls?per_page=100" % (repo, sha))
             for pull in commit_pulls:
                 nr = pull.get("number")
@@ -791,16 +816,25 @@ def main() -> None:
                         (review.get("user") or {}).get("type") == "Bot"
                         and (review.get("user") or {}).get("login") == REVIEW_BOT
                     )
-                    if is_complete_bot_review(review, sha) and review.get("commit_id") == sha:
-                        found.append(
-                            {
-                                "body": review.get("body") or "",
-                                "created_at": review.get("submitted_at") or "",
-                                "html_url": review.get("html_url") or "",
-                            }
-                        )
+                    if review.get("commit_id") == sha and str(review.get("state") or "").upper() in SUBMITTED_REVIEW_STATES:
+                        if is_complete_bot_review(review, sha):
+                            found.append(
+                                {
+                                    "body": review.get("body") or "",
+                                    "created_at": review.get("submitted_at") or "",
+                                    "html_url": review.get("html_url") or "",
+                                }
+                            )
+                        elif is_incomplete_bot_entry(review, sha):
+                            incomplete_attempts.append(
+                                {
+                                    "body": review.get("body") or "",
+                                    "created_at": review.get("submitted_at") or "",
+                                }
+                            )
                 comm += paginated_gh("repos/%s/issues/%s/comments?per_page=100" % (repo, nr))
 
+            found = filter_latest_legacy_attempts(found, incomplete_attempts)
             if not found:
                 if af_state == "passed":
                     continue
@@ -846,6 +880,7 @@ def main() -> None:
                     found,
                     lambda r: [answered_numbers(c.get("body") or "") for c in _accepted(r)],
                     _deferred,
+                    allow_out_of_scope=allow_out_of_scope,
                 ):
                     print(
                         "Review deferrals: "
@@ -863,7 +898,7 @@ def main() -> None:
     if without or high:
         lines = []
         if high:
-            lines += ["**Open findings of severity `hoch`** - fix first, then it continues:", ""]
+            lines += ["**Open high-severity findings** - fix first, then promotion resumes:", ""]
             for sha, subject, numbers, url in high:
                 lines.append(
                     "- `%s` open finding(s) %s - %s  %s"
@@ -871,8 +906,7 @@ def main() -> None:
                 )
             lines += [
                 "",
-                "Closing: comment `#erledigt <n>`, `#fehlalarm <n>`, or",
-                "`#outofscope <n> -> #<issue>: <reason>` on the commit or PR.",
+                "Resolve the open review findings or link a tracking issue before retrying.",
                 "",
             ]
         if without:
@@ -904,7 +938,7 @@ def main() -> None:
             "created" if creating else "fast-forwarded",
             dev[:8],
             count,
-            ", every review present, no open finding `hoch`"
+            ", every review present, no open high findings"
             if review_required
             else "; the review is NOT checked in this repo",
         )

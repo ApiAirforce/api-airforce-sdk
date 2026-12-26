@@ -31,12 +31,12 @@ env:
     PHP
     Dart
     Rust
-  ISSUE_TITLE: 'dev kommt nicht nach test'
+  ISSUE_TITLE: 'dev blocked from promoting to test'
   # Verified via airforce-review-bot standing verdict in .github/scripts/promote_to_test.py.
   REVIEW_REQUIRED: 'yes'
 
 jobs:
-  tor:
+  promote:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
