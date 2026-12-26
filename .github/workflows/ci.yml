@@ -49,10 +49,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          PUSH_AFTER: ${{ github.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           python3 - <<'PYEOF'
           import json, os, subprocess
@@ -60,11 +58,8 @@ jobs:
           SDKS = ("typescript", "python", "go", "java", "csharp", "rust", "dart", "php")
           REPO = os.environ["REPO"]
           EVENT = os.environ["EVENT_NAME"]
-          REF_NAME = os.environ.get("REF_NAME") or ""
-          PR_NUMBER = os.environ.get("PR_NUMBER") or ""
-          BEFORE = os.environ.get("PUSH_BEFORE") or ""
-          AFTER = os.environ.get("PUSH_AFTER") or ""
-          ZERO = "0" * 40
+          PR_BASE = os.environ.get("PR_BASE") or ""
+          PR_HEAD = os.environ.get("PR_HEAD") or ""
 
           def emit(selected):
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
@@ -73,49 +68,45 @@ jobs:
                       fh.write(f"{sdk}={val}\n")
                       print(f"{sdk}={val}")
 
-          def gh_json(path, paginate=False):
-              cmd = ["gh", "api", path]
-              if paginate:
-                  cmd += ["--paginate", "--slurp"]
-              proc = subprocess.run(cmd, capture_output=True, text=True)
-              if proc.returncode != 0:
-                  print(f"gh api failed ({proc.returncode}): {proc.stderr.strip()[:200]}")
-                  return None
-              try:
-                  return json.loads(proc.stdout)
-              except Exception:
-                  return None
-
-          if EVENT == "workflow_dispatch" or (EVENT == "push" and REF_NAME == "main"):
+          # Only skip unaffected SDKs on pull requests; pushes to dev/main and
+          # manual dispatches run all eight suites unconditionally.
+          if EVENT != "pull_request" or not PR_BASE or not PR_HEAD:
               emit(set(SDKS))
               raise SystemExit(0)
 
-          files = None
-          if EVENT == "pull_request" and PR_NUMBER:
-              pages = gh_json(f"repos/{REPO}/pulls/{PR_NUMBER}/files?per_page=100", paginate=True)
-              if isinstance(pages, list):
-                  flat = [item for page in pages if isinstance(page, list) for item in page]
-                  if len(flat) < 3000:
-                      files = [item.get("filename", "") for item in flat]
-          elif EVENT == "push" and BEFORE and BEFORE != ZERO and AFTER:
-              data = gh_json(f"repos/{REPO}/compare/{BEFORE}...{AFTER}")
-              if isinstance(data, dict) and isinstance(data.get("files"), list):
-                  # GitHub compare caps files at 300; fail open when truncated.
-                  if len(data["files"]) < 300:
-                      files = [item.get("filename", "") for item in data["files"]]
+          proc = subprocess.run(
+              ["gh", "api", f"repos/{REPO}/compare/{PR_BASE}...{PR_HEAD}"],
+              capture_output=True, text=True,
+          )
+          if proc.returncode != 0:
+              emit(set(SDKS))
+              raise SystemExit(0)
 
-          if files is None:
+          try:
+              data = json.loads(proc.stdout)
+          except Exception:
+              emit(set(SDKS))
+              raise SystemExit(0)
+
+          files = data.get("files") if isinstance(data, dict) else None
+          if not isinstance(files, list) or not files or len(files) >= 300:
               emit(set(SDKS))
               raise SystemExit(0)
 
           selected = set()
-          for path in files:
-              if path == ".github/workflows/ci.yml":
-                  selected = set(SDKS)
-                  break
-              top = path.split("/", 1)[0]
-              if top in SDKS:
-                  selected.add(top)
+          for entry in files:
+              if not isinstance(entry, dict):
+                  continue
+              for key in ("filename", "previous_filename"):
+                  path = entry.get(key)
+                  if not path:
+                      continue
+                  if path == ".github/workflows/ci.yml":
+                      emit(set(SDKS))
+                      raise SystemExit(0)
+                  top = path.split("/", 1)[0]
+                  if top in SDKS:
+                      selected.add(top)
 
           emit(selected)
           PYEOF
@@ -123,7 +114,7 @@ jobs:
   typescript:
     name: TypeScript
     needs: changes
-    if: needs.changes.outputs.typescript == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.typescript == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -145,7 +136,7 @@ jobs:
   python:
     name: Python
     needs: changes
-    if: needs.changes.outputs.python == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -163,7 +154,7 @@ jobs:
   go:
     name: Go
     needs: changes
-    if: needs.changes.outputs.go == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.go == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -179,7 +170,7 @@ jobs:
   java:
     name: Java
     needs: changes
-    if: needs.changes.outputs.java == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.java == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -196,7 +187,7 @@ jobs:
   csharp:
     name: C#
     needs: changes
-    if: needs.changes.outputs.csharp == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.csharp == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -216,7 +207,7 @@ jobs:
   rust:
     name: Rust
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.rust == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -234,7 +225,7 @@ jobs:
   dart:
     name: Dart
     needs: changes
-    if: needs.changes.outputs.dart == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.dart == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -255,7 +246,7 @@ jobs:
   php:
     name: PHP
     needs: changes
-    if: needs.changes.outputs.php == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.php == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:

@@ -169,22 +169,39 @@ jobs:
 
           def _gh_get_page(req_path):
               last_err = ""
-              for attempt in range(3):
+              cur_path = req_path
+              attempts = 0
+              redirects = 0
+              while attempts < 3:
                   conn = _GH_CONN[0]
                   if conn is None:
                       conn = http.client.HTTPSConnection("api.github.com", timeout=30)
                       _GH_CONN[0] = conn
                   try:
-                      conn.request("GET", req_path, headers=_GH_HEADERS)
+                      conn.request("GET", cur_path, headers=_GH_HEADERS)
                       resp = conn.getresponse()
                       body = resp.read()
                       status = resp.status
                       link = resp.getheader("Link") or ""
+                      if status in (301, 302, 307, 308):
+                          loc = resp.getheader("Location") or ""
+                          parts = urlsplit(loc)
+                          if redirects >= 5:
+                              return status, body, link
+                          if parts.scheme == "https" and parts.netloc == "api.github.com":
+                              cur_path = parts.path + (("?" + parts.query) if parts.query else "")
+                          elif not parts.scheme and not parts.netloc and loc.startswith("/"):
+                              cur_path = loc
+                          else:
+                              return status, body, link
+                          redirects += 1
+                          continue
                       if 200 <= status < 300:
                           return status, body, link
                       last_err = "HTTP %d: %s" % (status, body.decode("utf-8", "replace").strip()[:240])
-                      if status >= 500 and attempt < 2:
-                          time.sleep(0.5 * (attempt + 1))
+                      if status >= 500 and attempts < 2:
+                          attempts += 1
+                          time.sleep(0.5 * attempts)
                           continue
                       return status, body, link
                   except (http.client.HTTPException, OSError) as exc:
@@ -194,13 +211,14 @@ jobs:
                       except Exception:
                           pass
                       _GH_CONN[0] = None
-                      if attempt < 2:
-                          time.sleep(0.5 * (attempt + 1))
+                      attempts += 1
+                      if attempts < 3:
+                          time.sleep(0.5 * attempts)
                           continue
               return 0, last_err.encode("utf-8"), ""
 
           def gh_json(path, *extra, loud=False):
-              cacheable = "state=open" not in path
+              cacheable = "state=open" not in path and "/collaborators/" not in path
               key = (path, extra)
               if cacheable and key in _GH_CACHE:
                   return _GH_CACHE[key]
