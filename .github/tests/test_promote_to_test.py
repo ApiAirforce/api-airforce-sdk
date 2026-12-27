@@ -59,9 +59,16 @@ class PromoteToTestReviewSemanticsTests(unittest.TestCase):
         issue_ref_reason = [GATE.answered_numbers("#fehlalarm #42 tracks this separately")]
         self.assertEqual(GATE.open_high_findings({1}, issue_ref_reason), set())
 
-        # Explicit opt-in per-finding acknowledgments close only the named findings.
+        # Explicit opt-in per-finding acknowledgments close only the named findings
+        # for both whitespace and comma separators after the marker.
         partial = [GATE.answered_numbers("#erledigt finding #1")]
         self.assertEqual(GATE.open_high_findings(required, partial), {2, 3})
+
+        comma_partial = [GATE.answered_numbers("#erledigt, finding #1")]
+        self.assertEqual(GATE.open_high_findings(required, comma_partial), {2, 3})
+
+        comma_bare = [GATE.answered_numbers("#erledigt, fixed everything")]
+        self.assertEqual(GATE.open_high_findings(required, comma_bare), set())
 
         with_colon = [GATE.answered_numbers("#erledigt finding #1: fixed")]
         self.assertEqual(GATE.open_high_findings(required, with_colon), {2, 3})
@@ -72,15 +79,19 @@ class PromoteToTestReviewSemanticsTests(unittest.TestCase):
         ]
         self.assertEqual(GATE.open_high_findings(required, both_numbered), set())
 
-        # Malformed finding IDs after `finding #` must be rejected rather than
-        # falling back to a bare review-wide acknowledgment.
+        # Malformed finding IDs after `finding #` (with whitespace or comma separator)
+        # must be rejected rather than falling back to a bare review-wide acknowledgment.
         for bad in (
             "#erledigt finding #0",
+            "#erledigt, finding #0",
             "#erledigt finding #01",
             "#erledigt finding #-1",
             "#erledigt finding #abc",
+            "#erledigt, finding #abc",
             "#erledigt finding #",
+            "#erledigt, finding #",
             "#erledigt finding #1, #0",
+            "#erledigt, finding #1, #0",
             "#erledigt finding #1, 2",
         ):
             with self.subTest(bad=bad):
@@ -288,6 +299,10 @@ class WorkflowTrustBoundaryTests(unittest.TestCase):
         self.assertIn('git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"', text)
         self.assertNotIn("secret_scan.sh", text)
         self.assertFalse((REPO_ROOT / ".github" / "scripts" / "secret_scan.sh").exists())
+
+        promote_main = (REPO_ROOT / ".github" / "scripts" / "promote_to_main.sh").read_text(encoding="utf-8")
+        self.assertIn("origin/main:.github/workflows/secret-scan.yml", promote_main)
+        self.assertIn("Mandatory first-release secret scan", promote_main)
 
 
 if __name__ == "__main__":

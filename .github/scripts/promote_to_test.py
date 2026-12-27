@@ -45,8 +45,8 @@ HIGH_ROW = re.compile(
 # present, malformed IDs (such as `#0` or `#abc`) are rejected rather than falling
 # back to a bare review-wide acknowledgment.
 ANSWER = re.compile(r"#(?:erledigt|fehlalarm)(?![A-Za-z0-9_])", re.I)
-_FINDING_OPT_IN = re.compile(r"^[ \t]+finding[ \t]+#", re.I)
-_FINDING_PREFIX = re.compile(r"^[ \t]+finding[ \t]+", re.I)
+_FINDING_OPT_IN = re.compile(r"^[ \t,]+finding[ \t]+#", re.I)
+_FINDING_PREFIX = re.compile(r"^[ \t,]+finding[ \t]+", re.I)
 
 _GH_CONN: list[http.client.HTTPSConnection | None] = [None]
 
