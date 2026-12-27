@@ -50,12 +50,22 @@ class PromoteToTestReviewSemanticsTests(unittest.TestCase):
         answers = [GATE.answered_numbers("#erledigt fixed all items")]
         self.assertEqual(GATE.open_high_findings(required, answers), set())
 
-        partial = [GATE.answered_numbers("#erledigt 1")]
+        # Prose reasons starting with a number (HTTP status, year, issue ref) must
+        # remain bare review-level acknowledgments rather than finding IDs.
+        numeric_reason = [GATE.answered_numbers("#fehlalarm 404 is expected here")]
+        self.assertEqual(GATE.open_high_findings({1}, numeric_reason), set())
+        self.assertEqual(GATE.open_high_findings(required, numeric_reason), set())
+
+        issue_ref_reason = [GATE.answered_numbers("#fehlalarm #42 tracks this separately")]
+        self.assertEqual(GATE.open_high_findings({1}, issue_ref_reason), set())
+
+        # Explicit opt-in per-finding acknowledgments close only the named findings.
+        partial = [GATE.answered_numbers("#erledigt finding #1")]
         self.assertEqual(GATE.open_high_findings(required, partial), {2, 3})
 
         both_numbered = [
-            GATE.answered_numbers("#erledigt 1"),
-            GATE.answered_numbers("#fehlalarm 2, 3 false positive"),
+            GATE.answered_numbers("#erledigt finding #1"),
+            GATE.answered_numbers("#fehlalarm finding #2, finding #3 false positive"),
         ]
         self.assertEqual(GATE.open_high_findings(required, both_numbered), set())
 
@@ -247,8 +257,13 @@ class WorkflowTrustBoundaryTests(unittest.TestCase):
         self.assertIn('git show "${TRUSTED_SHA}:.github/scripts/sync_main_to_dev.sh"', text)
         self.assertNotIn("bash .github/scripts/sync_main_to_dev.sh", text)
 
-    def test_secret_scan_keeps_driver_inline_outside_pr_script(self) -> None:
+    def test_secret_scan_runs_from_trusted_base_via_pull_request_target(self) -> None:
         text = (WORKFLOWS_DIR / "secret-scan.yml").read_text(encoding="utf-8")
+        self.assertIn("pull_request_target:", text)
+        self.assertIsNone(re.search(r"^\s+pull_request:\s*$", text, re.M))
+        self.assertIn("ref: ${{ github.sha }}", text)
+        self.assertIn('TRUSTED_CFG="${RUNNER_TEMP:?}/gitleaks.toml"', text)
+        self.assertIn('git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"', text)
         self.assertNotIn("secret_scan.sh", text)
         self.assertFalse((REPO_ROOT / ".github" / "scripts" / "secret_scan.sh").exists())
 

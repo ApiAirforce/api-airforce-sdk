@@ -38,8 +38,12 @@ HIGH_ROW = re.compile(
     r"^\|\s*(\d+)\s*\|[^|\n]*\|[^|\n]*\|\s*(?:high|hoch)\s*\|",
     re.I | re.M,
 )
+# Explicit opt-in syntax for per-finding acknowledgments (`#erledigt finding #1`,
+# `#fehlalarm finding #2, finding #3`). Bare `#erledigt` / `#fehlalarm` — including
+# prose reasons starting with a number such as `#fehlalarm 404 is expected here` —
+# preserves the legacy review-level acknowledgment behavior.
 ANSWER = re.compile(
-    r"#(?:erledigt|fehlalarm)((?:[ \t,#]*\d+(?:/\d+)?\b)*)",
+    r"#(?:erledigt|fehlalarm)((?:[ \t,]+finding[ \t]+#?[1-9]\d*\b)*)",
     re.I,
 )
 
@@ -240,7 +244,7 @@ def answered_numbers(text: str) -> tuple[set[int], bool]:
     named: set[int] = set()
     bare = False
     for match in ANSWER.finditer(text or ""):
-        found = {int(n) for n in re.findall(r"(\d+)(?:/\d+)?", match.group(1))}
+        found = {int(n) for n in re.findall(r"finding[ \t]+#?([1-9]\d*)", match.group(1), re.I)}
         named |= found
         bare = bare or not found
     return named, bare
