@@ -6,12 +6,13 @@ name: CI
 
 on:
   push:
-    # `dev` and `test` are included since the chain dev -> test -> main applies:
-    # the gate in promote-to-test.yml reads the check runs on the dev head. If
-    # CI only ran on `main`, the gate would find NOTHING there - and a gate that
-    # finds nothing never opens.
-    branches: [main, dev, test]
+    # `dev` is included since the chain dev -> test -> main applies: the gate in
+    # promote-to-test.yml reads the check runs on the dev head. `test` is a pure
+    # fast-forward of `dev`, so re-running CI on `test` would duplicate checks
+    # that already passed on the exact same commit.
+    branches: [main, dev]
   pull_request:
+    branches: [main, dev]
   # A push made with GITHUB_TOKEN starts no workflows. The automatic
   # main -> dev sync merges as the Actions bot, so its merge commit on `dev`
   # carries no check runs and the gate holds with "a required check NEVER
@@ -21,10 +22,101 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  changes:
+    name: detect changed SDKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      typescript: ${{ steps.detect.outputs.typescript }}
+      python: ${{ steps.detect.outputs.python }}
+      go: ${{ steps.detect.outputs.go }}
+      java: ${{ steps.detect.outputs.java }}
+      csharp: ${{ steps.detect.outputs.csharp }}
+      rust: ${{ steps.detect.outputs.rust }}
+      dart: ${{ steps.detect.outputs.dart }}
+      php: ${{ steps.detect.outputs.php }}
+    steps:
+      - name: Inspect changed paths
+        id: detect
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, subprocess
+
+          SDKS = ("typescript", "python", "go", "java", "csharp", "rust", "dart", "php")
+          REPO = os.environ["REPO"]
+          EVENT = os.environ["EVENT_NAME"]
+          PR_BASE = os.environ.get("PR_BASE") or ""
+          PR_HEAD = os.environ.get("PR_HEAD") or ""
+
+          def emit(selected):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+                  for sdk in SDKS:
+                      val = "true" if sdk in selected else "false"
+                      fh.write(f"{sdk}={val}\n")
+                      print(f"{sdk}={val}")
+
+          # Only skip unaffected SDKs on pull requests; pushes to dev/main and
+          # manual dispatches run all eight suites unconditionally.
+          if EVENT != "pull_request" or not PR_BASE or not PR_HEAD:
+              emit(set(SDKS))
+              raise SystemExit(0)
+
+          proc = subprocess.run(
+              ["gh", "api", f"repos/{REPO}/compare/{PR_BASE}...{PR_HEAD}"],
+              capture_output=True, text=True,
+          )
+          if proc.returncode != 0:
+              emit(set(SDKS))
+              raise SystemExit(0)
+
+          try:
+              data = json.loads(proc.stdout)
+          except Exception:
+              emit(set(SDKS))
+              raise SystemExit(0)
+
+          files = data.get("files") if isinstance(data, dict) else None
+          if not isinstance(files, list) or not files or len(files) >= 300:
+              emit(set(SDKS))
+              raise SystemExit(0)
+
+          selected = set()
+          for entry in files:
+              if not isinstance(entry, dict):
+                  continue
+              for key in ("filename", "previous_filename"):
+                  path = entry.get(key)
+                  if not path:
+                      continue
+                  if path == ".github/workflows/ci.yml":
+                      emit(set(SDKS))
+                      raise SystemExit(0)
+                  if path.startswith((".github/scripts/", ".github/tests/", ".github/workflows/")):
+                      selected.add("python")
+                  top = path.split("/", 1)[0]
+                  if top in SDKS:
+                      selected.add(top)
+
+          emit(selected)
+          PYEOF
+
   typescript:
     name: TypeScript
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.typescript == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -36,7 +128,7 @@ jobs:
           node-version: "22.23.4"
           cache: npm
           cache-dependency-path: typescript/package-lock.json
-      - run: npm install
+      - run: npm ci --prefer-offline --no-audit --no-fund
       # Fail on a known high or critical advisory in a runtime dependency; dev-only tooling is not shipped.
       - name: Dependency audit (runtime dependencies)
         run: npm audit --omit=dev --audit-level=high
@@ -45,6 +137,8 @@ jobs:
 
   python:
     name: Python
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -54,11 +148,16 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: python/pyproject.toml
       - run: pip install -e ".[dev]"
       - run: pytest
+      - run: python3 -B ../.github/tests/test_promote_to_test.py
 
   go:
     name: Go
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.go == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -73,6 +172,8 @@ jobs:
 
   java:
     name: Java
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.java == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -88,6 +189,8 @@ jobs:
 
   csharp:
     name: C#
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.csharp == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -97,10 +200,17 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 8.0.x
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('csharp/**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
       - run: dotnet test Airforce.Tests
 
   rust:
     name: Rust
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.rust == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -110,10 +220,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: "rust -> target"
       - run: cargo test
 
   dart:
     name: Dart
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.dart == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -123,11 +238,18 @@ jobs:
       - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: stable
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.pub-cache
+          key: dart-pub-${{ runner.os }}-${{ hashFiles('dart/pubspec.lock') }}
+          restore-keys: dart-pub-${{ runner.os }}-
       - run: dart pub get
       - run: dart test
 
   php:
     name: PHP
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.php == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
