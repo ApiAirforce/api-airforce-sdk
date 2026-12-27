@@ -104,6 +104,8 @@ jobs:
                   if path == ".github/workflows/ci.yml":
                       emit(set(SDKS))
                       raise SystemExit(0)
+                  if path.startswith((".github/scripts/", ".github/tests/", ".github/workflows/")):
+                      selected.add("python")
                   top = path.split("/", 1)[0]
                   if top in SDKS:
                       selected.add(top)
@@ -150,6 +152,7 @@ jobs:
           cache-dependency-path: python/pyproject.toml
       - run: pip install -e ".[dev]"
       - run: pytest
+      - run: python3 -B ../.github/tests/test_promote_to_test.py
 
   go:
     name: Go

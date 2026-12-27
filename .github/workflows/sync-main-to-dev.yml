@@ -38,4 +38,12 @@ jobs:
         if: steps.check.outputs.ahead != '0'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash .github/scripts/sync_main_to_dev.sh
+          TRUSTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$TRUSTED_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "invalid TRUSTED_SHA" >&2; exit 1; }
+          git fetch origin main
+          git cat-file -e "${TRUSTED_SHA}^{commit}" 2>/dev/null || git fetch origin "$TRUSTED_SHA"
+          DRIVER="$RUNNER_TEMP/sync_main_to_dev.sh"
+          git show "${TRUSTED_SHA}:.github/scripts/sync_main_to_dev.sh" > "$DRIVER"
+          bash "$DRIVER"

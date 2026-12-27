@@ -250,9 +250,13 @@ def open_high_findings(required: set[int], answers: list[tuple[set[int], bool]])
     closed: set[int] = set()
     for named, bare in answers:
         closed |= named
-        if bare and len(required) == 1:
+        if bare:
             closed |= required
     return required - closed
+
+
+def _entry_order_key(entry: dict) -> tuple[str, int]:
+    return (entry.get("created_at") or "", int(entry.get("id") or 0))
 
 
 def is_incomplete_bot_entry(entry: dict, sha: str) -> bool:
@@ -270,16 +274,122 @@ def filter_latest_legacy_attempts(complete_entries: list[dict], incomplete_entri
     """Fail closed if a newer incomplete legacy attempt supersedes the newest complete review."""
     if not complete_entries or not incomplete_entries:
         return complete_entries
-    newest_complete = max((e.get("created_at") or "" for e in complete_entries), default="")
-    newest_incomplete = max((e.get("created_at") or "" for e in incomplete_entries), default="")
+    newest_complete = max((_entry_order_key(e) for e in complete_entries), default=("", 0))
+    newest_incomplete = max((_entry_order_key(e) for e in incomplete_entries), default=("", 0))
     if newest_incomplete >= newest_complete:
         return []
     return complete_entries
 
 
-def reviews_with_open_high(found, answers_for, deferred_for, *, allow_out_of_scope: bool = True):
+def normal_merge_review_head(
+    pull: dict,
+    sha: str,
+    candidate_shas: set[str],
+    run_git=git,
+) -> str | None:
+    """Return the reviewed PR head only for a proven normal merge into dev.
+
+    A review at that head covers the complete PR diff, but must not become
+    generic evidence for every commit merely associated with a PR. The merge
+    graph proves both the exact reviewed state and that the commit was
+    introduced into dev by this PR.
+    """
+    if not pull.get("merged_at") or (pull.get("base") or {}).get("ref") != "dev":
+        return None
+    merge_sha = pull.get("merge_commit_sha") or ""
+    if not merge_sha or merge_sha not in candidate_shas:
+        return None
+    merge_line = (run_git("rev-list", "--parents", "-1", merge_sha) or "").split()
+    if len(merge_line) != 3 or merge_line[0] != merge_sha:
+        return None
+    first_parent, review_head = merge_line[1:]
+    if (pull.get("head") or {}).get("sha") != review_head:
+        return None
+    introduced = set((run_git("rev-list", "%s..%s" % (first_parent, review_head)) or "").splitlines())
+    return review_head if sha in introduced else None
+
+
+def prefer_exact_review_evidence(exact: list[dict], fallback: list[dict]) -> list[dict]:
+    """A later PR-head review must never hide exact commit evidence."""
+    return list(exact) if exact else list(fallback)
+
+
+def latest_finding_evidence(exact: list[dict], fallback: list[dict]) -> list[dict]:
+    """Keep the latest completed verdict independently for exact and per fallback head."""
+    selected: list[dict] = []
+    if exact:
+        selected.append(max(exact, key=_entry_order_key))
+    fallback_by_head: dict[str, list[dict]] = {}
+    for item in fallback:
+        head = item.get("review_head") or ""
+        fallback_by_head.setdefault(head, []).append(item)
+    for group in fallback_by_head.values():
+        selected.append(max(group, key=_entry_order_key))
+    return selected
+
+
+def evaluate_legacy_coverage(
+    exact_found: list[dict],
+    exact_incomplete: list[dict],
+    fallback_found: list[dict],
+    fallback_incomplete: list[dict],
+) -> bool:
+    """Return True when legacy reviews provide valid coverage not superseded by an incomplete rerun."""
+    if exact_found or exact_incomplete:
+        return bool(filter_latest_legacy_attempts(exact_found, exact_incomplete))
+    if fallback_found or fallback_incomplete:
+        by_head_complete: dict[str, list[dict]] = {}
+        by_head_incomplete: dict[str, list[dict]] = {}
+        for item in fallback_found:
+            by_head_complete.setdefault(item.get("review_head") or "", []).append(item)
+        for item in fallback_incomplete:
+            by_head_incomplete.setdefault(item.get("review_head") or "", []).append(item)
+        for head in set(by_head_complete) | set(by_head_incomplete):
+            if filter_latest_legacy_attempts(
+                by_head_complete.get(head, []),
+                by_head_incomplete.get(head, []),
+            ):
+                return True
+        return False
+    return False
+
+
+def response_comment_heads(evidence: list[dict], sha: str) -> list[str]:
+    """Commit heads whose fallback reviews may carry response comments."""
+    return list(
+        dict.fromkeys(
+            item["review_head"]
+            for item in evidence
+            if item.get("review_head") and item.get("review_head") != sha
+        )
+    )
+
+
+def review_response_sha(evidence: dict, sha: str) -> str:
+    """Name the exact commit where a finding response belongs."""
+    return evidence.get("review_head") or sha
+
+
+def response_comments_for_evidence(
+    evidence: dict,
+    sha: str,
+    commit_comments: list[dict],
+    pr_comments: list[dict],
+    head_comments: dict[str, list[dict]],
+) -> list[dict]:
+    """Keep exact-commit and fallback-head response comments disjoint."""
+    comments = list(pr_comments)
+    review_head = evidence.get("review_head")
+    if review_head and review_head != sha:
+        comments += list(head_comments.get(review_head, []))
+    else:
+        comments += list(commit_comments)
+    return comments
+
+
+def reviews_with_open_high(found, answers_for, deferred_for, *, allow_out_of_scope: bool = False):
     result = []
-    for review in sorted(found, key=lambda r: r.get("created_at") or ""):
+    for review in sorted(found, key=_entry_order_key):
         body = review.get("body") or ""
         if not high_finding_count(body):
             continue
@@ -334,6 +444,7 @@ def verified_out_of_scope(comments, lookup_issue):
                     tickets[ticket] = (
                         isinstance(issue, dict)
                         and issue.get("number") == ticket
+                        and issue.get("state") == "open"
                         and "pull_request" not in issue
                     )
                 if tickets[ticket]:
@@ -398,7 +509,7 @@ def main() -> None:
         if line.strip()
     ]
     review_required = (os.environ.get("REVIEW_REQUIRED") or "yes").lower() == "yes"
-    allow_out_of_scope = (os.environ.get("ALLOW_OUT_OF_SCOPE") or "true").lower() == "true"
+    allow_out_of_scope = (os.environ.get("ALLOW_OUT_OF_SCOPE") or "false").lower() == "true"
 
     def report(reason: str, lines: list[str]) -> None:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
@@ -602,6 +713,7 @@ def main() -> None:
     # ---- Point 2+3: reviews and open legacy high findings -------------------
     without: list[tuple[str, str]] = []
     high: list[tuple[str, str, list[int], str]] = []
+    high_keys: set[tuple[str, str]] = set()
 
     def source_zero_sync(sha: str, parents: list[str], pulls: list[dict]) -> bool:
         if (
@@ -658,6 +770,7 @@ def main() -> None:
     else:
         raw = git("log", "%s..%s" % (basis, dev), "-z", "--format=%H" + SEP + "%an" + SEP + "%s") or ""
         entries = []
+        malformed = []
         for record in raw.split("\x00"):
             if not record:
                 continue
@@ -675,7 +788,9 @@ def main() -> None:
                     ],
                 )
                 raise SystemExit(0)
-            without.append((sha_match.group(0), "(unparseable log record)"))
+            malformed.append((sha_match.group(0), "(unparseable log record)"))
+        candidate_shas = {parts[0] for parts in entries} | {sha for sha, _ in malformed}
+        without.extend(malformed)
 
         def commit_is_trusted_bot(sha: str) -> bool:
             pulls = paginated_gh("repos/%s/commits/%s/pulls?per_page=100" % (repo, sha))
@@ -798,53 +913,98 @@ def main() -> None:
                 without.append((sha, subject))
                 continue
 
-            comm = paginated_gh("repos/%s/commits/%s/comments?per_page=100" % (repo, sha))
+            commit_comments = paginated_gh("repos/%s/commits/%s/comments?per_page=100" % (repo, sha))
             review_seen = any(
                 (c.get("user") or {}).get("type") == "Bot"
                 and (c.get("user") or {}).get("login") == REVIEW_BOT
-                for c in comm
+                for c in commit_comments
             )
-            found = [c for c in comm if is_complete_bot_comment(c, sha)]
-            incomplete_attempts = [c for c in comm if is_incomplete_bot_entry(c, sha)]
+            exact_found = [c for c in commit_comments if is_complete_bot_comment(c, sha)]
+            exact_incomplete = [c for c in commit_comments if is_incomplete_bot_entry(c, sha)]
+            fallback_found: list[dict] = []
+            fallback_incomplete: list[dict] = []
+            pr_comments: list[dict] = []
+
             commit_pulls = paginated_gh("repos/%s/commits/%s/pulls?per_page=100" % (repo, sha))
             for pull in commit_pulls:
                 nr = pull.get("number")
                 if not nr:
                     continue
+                review_head = normal_merge_review_head(pull, sha, candidate_shas)
                 for review in paginated_gh("repos/%s/pulls/%s/reviews?per_page=100" % (repo, nr)):
                     review_seen |= (
                         (review.get("user") or {}).get("type") == "Bot"
                         and (review.get("user") or {}).get("login") == REVIEW_BOT
                     )
-                    if review.get("commit_id") == sha and str(review.get("state") or "").upper() in SUBMITTED_REVIEW_STATES:
+                    if str(review.get("state") or "").upper() not in SUBMITTED_REVIEW_STATES:
+                        continue
+                    if review.get("commit_id") == sha:
                         if is_complete_bot_review(review, sha):
-                            found.append(
+                            exact_found.append(
                                 {
+                                    "id": review.get("id") or 0,
                                     "body": review.get("body") or "",
                                     "created_at": review.get("submitted_at") or "",
                                     "html_url": review.get("html_url") or "",
                                 }
                             )
                         elif is_incomplete_bot_entry(review, sha):
-                            incomplete_attempts.append(
+                            exact_incomplete.append(
                                 {
+                                    "id": review.get("id") or 0,
                                     "body": review.get("body") or "",
                                     "created_at": review.get("submitted_at") or "",
                                 }
                             )
-                comm += paginated_gh("repos/%s/issues/%s/comments?per_page=100" % (repo, nr))
+                    if review_head and review_head != sha and review.get("commit_id") == review_head:
+                        if is_complete_bot_review(review, review_head):
+                            fallback_found.append(
+                                {
+                                    "id": review.get("id") or 0,
+                                    "body": review.get("body") or "",
+                                    "created_at": review.get("submitted_at") or "",
+                                    "html_url": review.get("html_url") or "",
+                                    "review_head": review_head,
+                                }
+                            )
+                        elif is_incomplete_bot_entry(review, review_head):
+                            fallback_incomplete.append(
+                                {
+                                    "id": review.get("id") or 0,
+                                    "body": review.get("body") or "",
+                                    "created_at": review.get("submitted_at") or "",
+                                    "review_head": review_head,
+                                }
+                            )
+                pr_comments += paginated_gh("repos/%s/issues/%s/comments?per_page=100" % (repo, nr))
 
-            found = filter_latest_legacy_attempts(found, incomplete_attempts)
-            if not found:
-                if af_state == "passed":
-                    continue
-                if len(parents) == 2 and not review_seen and source_zero_sync(sha, parents, pulls):
-                    continue
-                without.append((sha, subject))
+            # Separate coverage from findings: an incomplete legacy rerun can
+            # invalidate legacy coverage without hiding unresolved high findings
+            # from the last completed legacy verdict in either evidence group.
+            legacy_covered = evaluate_legacy_coverage(
+                exact_found, exact_incomplete, fallback_found, fallback_incomplete
+            )
+            if not legacy_covered and af_state != "passed":
+                if not (len(parents) == 2 and not review_seen and source_zero_sync(sha, parents, pulls)):
+                    without.append((sha, subject))
+
+            finding_evidence = latest_finding_evidence(exact_found, fallback_found)
+            if not finding_evidence:
                 continue
 
-            if any(high_finding_count(c.get("body") or "") for c in found):
+            if any(high_finding_count(c.get("body") or "") for c in finding_evidence):
+                head_comments: dict[str, list[dict]] = {}
+                for review_head in response_comment_heads(finding_evidence, sha):
+                    head_comments[review_head] = paginated_gh(
+                        "repos/%s/commits/%s/comments?per_page=100" % (repo, review_head)
+                    )
+
                 rights: dict[str, str] = {}
+                marker_re = (
+                    r"#erledigt|#fehlalarm|#outofscope"
+                    if allow_out_of_scope
+                    else r"#erledigt|#fehlalarm"
+                )
 
                 def _write_right(login: str | None) -> bool:
                     if not login:
@@ -859,12 +1019,15 @@ def main() -> None:
                 def _is_answer(comment: dict, review: dict) -> bool:
                     if (comment.get("created_at") or "") <= (review.get("created_at") or ""):
                         return False
-                    if not re.search(r"#erledigt|#fehlalarm|#outofscope", comment.get("body") or "", re.I):
+                    if not re.search(marker_re, comment.get("body") or "", re.I):
                         return False
                     return _write_right((comment.get("user") or {}).get("login"))
 
                 def _accepted(review: dict) -> list[dict]:
-                    return [c for c in comm if _is_answer(c, review)]
+                    answer_comments = response_comments_for_evidence(
+                        review, sha, commit_comments, pr_comments, head_comments
+                    )
+                    return [c for c in answer_comments if _is_answer(c, review)]
 
                 scoped: dict[int, dict[int, set[int]]] = {}
 
@@ -877,23 +1040,29 @@ def main() -> None:
                     return scoped[id(review)]
 
                 for review, still_open, deferred in reviews_with_open_high(
-                    found,
+                    finding_evidence,
                     lambda r: [answered_numbers(c.get("body") or "") for c in _accepted(r)],
                     _deferred,
                     allow_out_of_scope=allow_out_of_scope,
                 ):
-                    print(
-                        "Review deferrals: "
-                        + json.dumps(
-                            {
-                                "commit": sha,
-                                "out_of_scope_high": len(deferred),
-                                "tickets": {str(n): sorted(_deferred(review)[n]) for n in deferred},
-                            }
+                    if allow_out_of_scope and deferred:
+                        print(
+                            "Review deferrals: "
+                            + json.dumps(
+                                {
+                                    "commit": review_response_sha(review, sha),
+                                    "out_of_scope_high": len(deferred),
+                                    "tickets": {str(n): sorted(_deferred(review)[n]) for n in deferred},
+                                }
+                            )
                         )
-                    )
                     if still_open:
-                        high.append((sha, subject, still_open, review.get("html_url") or ""))
+                        response_sha = review_response_sha(review, sha)
+                        review_url = review.get("html_url") or ""
+                        high_key = (response_sha, review_url)
+                        if high_key not in high_keys:
+                            high_keys.add(high_key)
+                            high.append((response_sha, subject, still_open, review_url))
 
     if without or high:
         lines = []
@@ -906,7 +1075,8 @@ def main() -> None:
                 )
             lines += [
                 "",
-                "Resolve the open review findings or link a tracking issue before retrying.",
+                "Closing: attach a comment to THIS commit containing",
+                "`#erledigt` (fixed) or `#fehlalarm` (with a reason).",
                 "",
             ]
         if without:
