@@ -27,10 +27,13 @@ language only is a bug — users compare them side by side.
   state without green required checks, `bypass_actors = 0`. `main` accepts
   **merged pull requests only**.
 - `promote-to-test.yml` advances `test` once all eight required checks are green —
-  **TypeScript, Java, Go, Python, C#, PHP, Dart, Rust** — and every code commit
-  is covered by a passing `airforce-review` check from `airforce-review-bot` on
-  its merged PR head. When the gate holds, the run does **not** turn red: the
-  reason is filed as a self-closing issue instead.
+  **TypeScript, Java, Go, Python, C#, PHP, Dart, Rust** — and every new code
+  commit is covered by a passing `airforce-review` check from
+  `airforce-review-bot` on its merged PR head (trusted bot commits, PR merge
+  commits, and zero-diff sync merges are exempt, and the promotion workflow
+  handles any historical pre-cutover commits separately). When the gate holds,
+  the run does **not** turn red: the reason is filed as a self-closing issue
+  instead.
 - Settle `airforce-review-bot` findings by pushing fixes in a new commit or
   replying in the inline review thread mentioning `@airforce-review-bot` with
   concrete evidence so the bot can resolve the thread. Answer promptly: a
@@ -45,10 +48,12 @@ language only is a bug — users compare them side by side.
 
 **Three traps, all three observed in practice:**
 
-1. **Work through pull requests.** `airforce-review.yml` runs on non-draft pull
-   requests (`opened`, `ready_for_review`, `synchronize`). If the
-   `airforce-review` check is missing on a ready PR, trigger it by commenting
-   `@airforce-review-bot /review` on the PR.
+1. **Work through pull requests.** `airforce-review.yml` runs automatically on
+   non-draft same-repository pull requests (`opened`, `ready_for_review`,
+   `synchronize`). If the `airforce-review` check is missing on a ready PR, a
+   repository collaborator (`OWNER`, `MEMBER`, or `COLLABORATOR`) can trigger it
+   by commenting `@airforce-review-bot /review` on the PR; external fork
+   contributors should ask a maintainer to request the review.
 2. **A push made by a bot triggers nothing at all** — by GitHub's design, a push
    authenticated with `GITHUB_TOKEN` starts no workflows. If the newest `dev`
    commit came from the sync bot, the chain stalls until a human pushes.
