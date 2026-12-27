@@ -41,11 +41,12 @@ HIGH_ROW = re.compile(
 # Explicit opt-in syntax for per-finding acknowledgments (`#erledigt finding #1`,
 # `#fehlalarm finding #2, finding #3`). Bare `#erledigt` / `#fehlalarm` — including
 # prose reasons starting with a number such as `#fehlalarm 404 is expected here` —
-# preserves the legacy review-level acknowledgment behavior.
-ANSWER = re.compile(
-    r"#(?:erledigt|fehlalarm)((?:[ \t,]+finding[ \t]+#?[1-9]\d*\b)*)",
-    re.I,
-)
+# preserves the legacy review-level acknowledgment behavior. When `finding #` is
+# present, malformed IDs (such as `#0` or `#abc`) are rejected rather than falling
+# back to a bare review-wide acknowledgment.
+ANSWER = re.compile(r"#(?:erledigt|fehlalarm)(?![A-Za-z0-9_])", re.I)
+_FINDING_OPT_IN = re.compile(r"^[ \t]+finding[ \t]+#", re.I)
+_FINDING_PREFIX = re.compile(r"^[ \t]+finding[ \t]+", re.I)
 
 _GH_CONN: list[http.client.HTTPSConnection | None] = [None]
 
@@ -243,10 +244,44 @@ def high_finding_numbers(body: str) -> set[int]:
 def answered_numbers(text: str) -> tuple[set[int], bool]:
     named: set[int] = set()
     bare = False
-    for match in ANSWER.finditer(text or ""):
-        found = {int(n) for n in re.findall(r"finding[ \t]+#?([1-9]\d*)", match.group(1), re.I)}
-        named |= found
-        bare = bare or not found
+    src = text or ""
+    for match in ANSWER.finditer(src):
+        tail = src[match.end():]
+        rest = tail.splitlines()[0] if tail else ""
+        if not _FINDING_OPT_IN.match(rest):
+            bare = True
+            continue
+        prefix_match = _FINDING_PREFIX.match(rest)
+        assert prefix_match is not None
+        pos = prefix_match.end()
+        parsed: set[int] = set()
+        valid = True
+        first = True
+        while pos < len(rest):
+            if first:
+                token_match = re.match(r"#([^\s,;:.]+)", rest[pos:])
+                first = False
+            else:
+                token_match = re.match(
+                    r"[ \t]*,[ \t]*(?:finding[ \t]+)?#([^\s,;:.]+)",
+                    rest[pos:],
+                    re.I,
+                )
+                if token_match is None:
+                    if re.match(r"^[ \t]*,[ \t]*(?:finding\b|#|\d)", rest[pos:], re.I):
+                        valid = False
+                    break
+            if token_match is None:
+                valid = False
+                break
+            token = token_match.group(1)
+            if not re.fullmatch(r"[1-9]\d*", token):
+                valid = False
+                break
+            parsed.add(int(token))
+            pos += token_match.end()
+        if valid and parsed:
+            named |= parsed
     return named, bare
 
 

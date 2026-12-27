@@ -63,11 +63,32 @@ class PromoteToTestReviewSemanticsTests(unittest.TestCase):
         partial = [GATE.answered_numbers("#erledigt finding #1")]
         self.assertEqual(GATE.open_high_findings(required, partial), {2, 3})
 
+        with_colon = [GATE.answered_numbers("#erledigt finding #1: fixed")]
+        self.assertEqual(GATE.open_high_findings(required, with_colon), {2, 3})
+
         both_numbered = [
             GATE.answered_numbers("#erledigt finding #1"),
             GATE.answered_numbers("#fehlalarm finding #2, finding #3 false positive"),
         ]
         self.assertEqual(GATE.open_high_findings(required, both_numbered), set())
+
+        # Malformed finding IDs after `finding #` must be rejected rather than
+        # falling back to a bare review-wide acknowledgment.
+        for bad in (
+            "#erledigt finding #0",
+            "#erledigt finding #01",
+            "#erledigt finding #-1",
+            "#erledigt finding #abc",
+            "#erledigt finding #",
+            "#erledigt finding #1, #0",
+            "#erledigt finding #1, 2",
+        ):
+            with self.subTest(bad=bad):
+                self.assertEqual(GATE.answered_numbers(bad), (set(), False))
+                self.assertEqual(
+                    GATE.open_high_findings(required, [GATE.answered_numbers(bad)]),
+                    required,
+                )
 
     def test_out_of_scope_disabled_by_default_and_requires_open_issue(self) -> None:
         review = {
@@ -260,6 +281,7 @@ class WorkflowTrustBoundaryTests(unittest.TestCase):
     def test_secret_scan_runs_from_trusted_base_via_pull_request_target(self) -> None:
         text = (WORKFLOWS_DIR / "secret-scan.yml").read_text(encoding="utf-8")
         self.assertIn("pull_request_target:", text)
+        self.assertIn("workflow_dispatch:", text)
         self.assertIsNone(re.search(r"^\s+pull_request:\s*$", text, re.M))
         self.assertIn("ref: ${{ github.sha }}", text)
         self.assertIn('TRUSTED_CFG="${RUNNER_TEMP:?}/gitleaks.toml"', text)
