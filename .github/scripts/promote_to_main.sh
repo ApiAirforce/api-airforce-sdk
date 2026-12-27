@@ -50,7 +50,7 @@ TOTAL=$(wc -l < "$TMP/commits.txt" | tr -d ' ')
     echo "gitleaks git . --log-opts=\"--diff-merges=first-parent ${MAIN_SHA}..${TEST_SHA}\" --config .gitleaks.toml --redact=100 --no-banner"
     echo '```'
     echo
-    echo "Record the passing result for \`${MAIN_SHA}..${TEST_SHA}\` in a comment on this release PR before merging."
+    echo "Record the passing result for \`${MAIN_SHA}..${TEST_SHA}\` in a comment on this release PR, and before manually merging verify that the recorded base and head SHAs match this PR's live base and head commits."
   fi
 } > "$TMP/body.md"
 
