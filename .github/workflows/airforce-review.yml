@@ -109,7 +109,7 @@ jobs:
           BIN: ${{ steps.prep.outputs.binary }}
           CFG: ${{ steps.prep.outputs.config }}
           REVIEW_LLM_BASE_URL: ${{ secrets.PULLFROG_BASE_URL || '' }}
-          REVIEW_LLM_API_KEY: ${{ secrets.PULLFROG_API_KEY || '' }}
+          REVIEW_LLM_API_KEY: ${{ secrets.PULLFROG_API_KEY && secrets.CLIPROXY_API_KEY && format('{0}:{1}', secrets.PULLFROG_API_KEY, secrets.CLIPROXY_API_KEY) || secrets.PULLFROG_API_KEY || '' }}
           REVIEW_FALLBACK_LLM_API_KEY: ${{ secrets.CLIPROXY_API_KEY || '' }}
           REVIEW_STANDING_INSTRUCTIONS: ${{ vars.REVIEW_STANDING_INSTRUCTIONS }}
         run: |
