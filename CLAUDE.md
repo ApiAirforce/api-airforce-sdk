@@ -23,18 +23,25 @@ language only is a bug — users compare them side by side.
   open a PR and merge it immediately - red, unreviewed, whatever. That costs the
   same thirty seconds a push did and still leaves a trail. The strictness lives
   at the gate into `test`, not on the way into `dev`.
-- `test` and `main` are protected by rulesets. `test` and `main` are protected by rulesets — no force
-  push, no deletion, no state without green required checks, `bypass_actors = 0`.
-  `main` accepts **merged pull requests only**.
+- `test` and `main` are protected by rulesets — no force push, no deletion, no
+  state without green required checks, `bypass_actors = 0`. `main` accepts
+  **merged pull requests only**.
 - `promote-to-test.yml` advances `test` once all eight required checks are green —
-  **TypeScript, Java, Go, Python, C#, PHP, Dart, Rust** — every commit has been
-  reviewed, and no finding of severity `hoch` is left unanswered. When the gate
-  holds, the run does **not** turn red: the reason is filed as a self-closing
-  issue instead.
-- A `hoch` finding is closed by a comment **on that commit**: `#erledigt` (fixed)
-  or `#fehlalarm` (false positive, with a reason). A false positive is a valid
-  answer — silently ignoring one is not. Answer promptly: an open finding blocks
-  delivery for everyone, not just your own commit.
+  **TypeScript, Java, Go, Python, C#, PHP, Dart, Rust** — and new code commits
+  are covered by a passing `airforce-review` check from `airforce-review-bot` on
+  their merged PR head as the normal path (trusted-bot commits and PR merge
+  commits are exempt, and qualifying zero-diff sync merges can be exempt from
+  missing-review coverage when no blocking verdict exists). When the gate holds,
+  the run does **not** turn red: the reason is filed as a self-closing
+  `dev blocked from promoting to test` issue instead.
+- Settle `airforce-review-bot` findings by pushing fixes in a new commit or
+  replying in the inline review thread mentioning `@airforce-review-bot` with
+  concrete evidence so the bot can resolve the thread. Unresolved legacy
+  high-severity findings can still block promotion even after `airforce-review`
+  passes (inline replies to the current bot do not clear them); for any legacy
+  blocker, follow the commit-comment remediation instructions printed in the
+  `dev blocked from promoting to test` issue. Answer promptly: a failing or
+  missing review blocks delivery for everyone, not just your own commit.
 - **`dev` must be releasable at all times.** Unfinished work belongs on its own
   branch. Half-finished commits on `dev` block everyone else's delivery.
 - **No cherry-picking between `dev` and `main`.** A release is a merge of the
@@ -44,13 +51,12 @@ language only is a bug — users compare them side by side.
 
 **Three traps, all three observed in practice:**
 
-1. **A direct push to `dev` is never reviewed in this repo.** Unlike the other
-   repositories, this one has no `review-push.yml` — `review.yml` fires on
-   `pull_request` only. Since the gate requires a review for *every* commit, a
-   direct push stalls it indefinitely, and the run stays green while nothing
-   moves. **Work through a pull request here.** If a review is missing on an
-   existing PR, trigger it by hand:
-   `gh workflow run review.yml --ref dev -f pr=<NUMBER>`
+1. **Work through pull requests.** `airforce-review.yml` runs automatically on
+   non-draft same-repository pull requests (`opened`, `ready_for_review`,
+   `synchronize`). If the `airforce-review` check is missing on a ready PR, a
+   repository collaborator (`OWNER`, `MEMBER`, or `COLLABORATOR`) can trigger it
+   by commenting `@airforce-review-bot /review` on the PR; external fork
+   contributors should ask a maintainer to request the review.
 2. **A push made by a bot triggers nothing at all** — by GitHub's design, a push
    authenticated with `GITHUB_TOKEN` starts no workflows. If the newest `dev`
    commit came from the sync bot, the chain stalls until a human pushes.
