@@ -27,18 +27,21 @@ language only is a bug — users compare them side by side.
   state without green required checks, `bypass_actors = 0`. `main` accepts
   **merged pull requests only**.
 - `promote-to-test.yml` advances `test` once all eight required checks are green —
-  **TypeScript, Java, Go, Python, C#, PHP, Dart, Rust** — and every new code
-  commit is covered by a passing `airforce-review` check from
-  `airforce-review-bot` on its merged PR head (trusted bot commits, PR merge
-  commits, and zero-diff sync merges are exempt, and the promotion workflow
-  handles any historical pre-cutover commits separately). When the gate holds,
-  the run does **not** turn red: the reason is filed as a self-closing issue
-  instead.
+  **TypeScript, Java, Go, Python, C#, PHP, Dart, Rust** — and new code commits
+  are covered by a passing `airforce-review` check from `airforce-review-bot` on
+  their merged PR head as the normal path (trusted-bot commits and PR merge
+  commits are exempt, and qualifying zero-diff sync merges can be exempt from
+  missing-review coverage when no blocking verdict exists). When the gate holds,
+  the run does **not** turn red: the reason is filed as a self-closing
+  `dev blocked from promoting to test` issue instead.
 - Settle `airforce-review-bot` findings by pushing fixes in a new commit or
   replying in the inline review thread mentioning `@airforce-review-bot` with
-  concrete evidence so the bot can resolve the thread. Answer promptly: a
-  failing or missing review blocks delivery for everyone, not just your own
-  commit.
+  concrete evidence so the bot can resolve the thread. Unresolved legacy
+  high-severity findings can still block promotion even after `airforce-review`
+  passes (inline replies to the current bot do not clear them); for any legacy
+  blocker, follow the commit-comment remediation instructions printed in the
+  `dev blocked from promoting to test` issue. Answer promptly: a failing or
+  missing review blocks delivery for everyone, not just your own commit.
 - **`dev` must be releasable at all times.** Unfinished work belongs on its own
   branch. Half-finished commits on `dev` block everyone else's delivery.
 - **No cherry-picking between `dev` and `main`.** A release is a merge of the
