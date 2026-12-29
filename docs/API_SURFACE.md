@@ -275,7 +275,7 @@ instead of becoming text-to-image. Each input image can add to the price.
 ## 5. Audio
 
 All under `/v1/audio/*`, `api_key`/`oauth_bearer`. TTS/music/SFX take JSON; transcription,
-isolation, voice-changer, dubbing take **multipart/form-data**. Binary endpoints return raw
+translation, isolation, voice-changer, dubbing take **multipart/form-data**. Binary endpoints return raw
 audio bytes (`audio/mpeg|pcm|ulaw`); errors return JSON.
 
 | Method | Path | Body | Returns | Billing |
@@ -284,12 +284,19 @@ audio bytes (`audio/mpeg|pcm|ulaw`); errors return JSON.
 | POST | `/v1/audio/music` | JSON `{model, prompt, music_length_ms?, response_format?, composition_plan?}` | audio bytes | per-second of output |
 | POST | `/v1/audio/sound-effects` | JSON `{model, prompt, duration_seconds?, prompt_influence?, response_format?}` | audio bytes | flat + per-second |
 | POST | `/v1/audio/transcriptions` | multipart `{model, file, language?, prompt?, temperature?}` | JSON `{text, language, duration}` | per-minute |
+| POST | `/v1/audio/translations` | multipart `{model, file, response_format?}` | JSON `{text, ...}` | per-minute (decoded audio duration) |
 | POST | `/v1/audio/audio-isolation` | multipart `{model, file, output?}` | audio bytes | per-minute |
 | POST | `/v1/audio/voice-changer` | multipart `{model, file, voice, voice_settings?}` | audio bytes | per-minute |
 | POST | `/v1/audio/dubbing` | multipart `{model, file, target_lang, source_lang?, num_speakers?, watermark?, name?, ...}` | JSON `{dubbing_id, status}` | per-minute (async) |
 | GET | `/v1/audio/dubbing/{id}` | — | JSON `{dubbing_id, status, language_pairs, source_duration?, preview_url?}` | none |
 | GET | `/v1/audio/dubbing/{id}/audio/{lang}` | — | audio bytes (when completed) | none |
 | GET | `/v1/audio/voices` | — | JSON `{voices:[{voice_id, name, preview_url?, category?, language?, ...}]}` | none |
+
+`POST /v1/audio/translations` translates an uploaded audio or video file into English using
+a transcription-capable model (`media_type:'transcription'`). It uses the same `api_key`/
+`oauth_bearer` auth as `/v1/audio/transcriptions`, accepts `model` and `file` plus an
+optional `response_format` (source-language hints are ignored because output is always
+English), and is billed per minute of decoded audio duration.
 
 ---
 

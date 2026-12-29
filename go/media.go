@@ -177,6 +177,18 @@ func (s *AudioService) Transcriptions(ctx context.Context, model string, file []
 	return out, err
 }
 
+// Translations translates an audio/video file into English. extra may carry
+// response_format.
+func (s *AudioService) Translations(ctx context.Context, model string, file []byte, filename string, extra map[string]string) (map[string]any, error) {
+	fields := map[string]string{"model": model}
+	for k, v := range extra {
+		fields[k] = v
+	}
+	var out map[string]any
+	err := s.multipartJSON(ctx, "/v1/audio/translations", fields, fileEntry{"file", filename, file}, &out)
+	return out, err
+}
+
 // AudioIsolation isolates vocals/instrumental and returns raw audio bytes.
 func (s *AudioService) AudioIsolation(ctx context.Context, model string, file []byte, filename, output string) ([]byte, error) {
 	fields := map[string]string{"model": model}

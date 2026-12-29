@@ -132,6 +132,11 @@ let audio = client.audio().speech(json!({
 })).await?;
 std::fs::write("out.mp3", audio)?;
 
+// Transcription & translation (multipart — billed per minute of decoded audio)
+let clip = std::fs::read("clip.mp3")?;
+let transcript = client.audio().transcriptions("whisper-1", &clip, "clip.mp3", &[]).await?;
+let translated = client.audio().translations("whisper-1", &clip, "clip.mp3", &[]).await?;
+
 // Video (async — poll until done)
 use std::time::Duration;
 let video = client.video()

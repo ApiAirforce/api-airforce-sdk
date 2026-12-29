@@ -1,6 +1,6 @@
 /**
  * Audio — `/v1/audio/*`: text-to-speech, music, sound effects, transcription,
- * isolation, voice-changer, dubbing, and voice listing.
+ * translation, isolation, voice-changer, dubbing, and voice listing.
  *
  * JSON endpoints (speech/music/sfx) return raw audio bytes as an ArrayBuffer.
  * Multipart endpoints accept a file as `Blob | ArrayBuffer | Uint8Array`.
@@ -77,6 +77,19 @@ export interface Transcription {
   text: string;
   language: string;
   duration: number;
+}
+
+export interface TranslationParams {
+  model: string;
+  file: FileLike;
+  filename?: string;
+  response_format?: string;
+  [key: string]: unknown;
+}
+
+export interface Translation {
+  text: string;
+  [key: string]: unknown;
 }
 
 export interface VoiceChangerParams {
@@ -165,6 +178,20 @@ export class Audio extends APIResource {
     return this.transport.request({
       method: "POST",
       path: "/v1/audio/transcriptions",
+      form: buildForm(fields, { value: file, name: filename }),
+      ...options,
+    });
+  }
+
+  /** Translate an audio/video file into English text. */
+  translations(
+    params: TranslationParams,
+    options: RequestConfig = {},
+  ): Promise<Translation> {
+    const { file, filename, ...fields } = params;
+    return this.transport.request({
+      method: "POST",
+      path: "/v1/audio/translations",
       form: buildForm(fields, { value: file, name: filename }),
       ...options,
     });

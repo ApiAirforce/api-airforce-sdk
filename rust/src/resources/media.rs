@@ -54,7 +54,7 @@ impl Images<'_> {
     }
 }
 
-/// Audio — TTS, music, SFX, transcription, dubbing, voices (`/v1/audio/*`).
+/// Audio — TTS, music, SFX, transcription, translation, dubbing, voices (`/v1/audio/*`).
 pub struct Audio<'a> {
     pub(crate) client: &'a Client,
 }
@@ -97,6 +97,20 @@ impl Audio<'_> {
         let (body, ct) = build_multipart(&fields, &[("file", filename, file)]);
         self.client
             .multipart_json("/v1/audio/transcriptions", "api_key", body, &ct)
+            .await
+    }
+
+    pub async fn translations(
+        &self,
+        model: &str,
+        file: &[u8],
+        filename: &str,
+        extra: &[(&str, &str)],
+    ) -> Result<Value> {
+        let fields = fields(model, extra);
+        let (body, ct) = build_multipart(&fields, &[("file", filename, file)]);
+        self.client
+            .multipart_json("/v1/audio/translations", "api_key", body, &ct)
             .await
     }
 

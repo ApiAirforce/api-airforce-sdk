@@ -167,6 +167,18 @@ eq(str_contains($sent, 'filename="a.png"'), true, 'images edit first file name')
 eq(str_contains($sent, 'name="mask"; filename="m.png"'), true, 'images edit mask part');
 eq(str_contains($sent, 'add a hat'), true, 'images edit prompt field');
 
+// 8d. audio->translations sends multipart file and fields
+$mock = new MockSender(static fn () => jsonResp(200, '{"text":"Hello, world."}'));
+$client = new Client(apiKey: 'sk-air-test', baseUrl: 'https://api.airforce', sender: $mock);
+$res = $client->audio->translations('whisper-1', "\x01\x02\x03", 'clip.mp3', ['response_format' => 'json']);
+eq($res['text'], 'Hello, world.', 'audio translations response');
+eq(parse_url($mock->requests[0]['url'], PHP_URL_PATH), '/v1/audio/translations', 'audio translations path');
+eq($mock->requests[0]['headers']['authorization'] ?? null, 'Bearer sk-air-test', 'audio translations auth header');
+$sent = (string) $mock->requests[0]['body'];
+eq(str_contains($sent, 'name="file"; filename="clip.mp3"'), true, 'audio translations file part');
+eq(str_contains($sent, 'whisper-1'), true, 'audio translations model field');
+eq(str_contains($sent, 'name="response_format"'), true, 'audio translations response_format field');
+
 // 8a. models->retrieve keeps slashes in the id and sends no auth
 $mock = new MockSender(static fn () => jsonResp(200, '{"id":"BAAI/bge-reranker-v2-m3","object":"model"}'));
 $client = new Client(apiKey: 'sk-air-test', baseUrl: 'https://api.airforce', sender: $mock);

@@ -126,6 +126,11 @@ $audio = $client->audio->speech([
 ]);
 file_put_contents('out.mp3', $audio);
 
+// Transcription & translation (multipart — billed per minute of decoded audio)
+$clip = file_get_contents('clip.mp3');
+$transcript = $client->audio->transcriptions('whisper-1', $clip, 'clip.mp3');
+$translated = $client->audio->translations('whisper-1', $clip, 'clip.mp3');
+
 // Video (async — poll until done)
 $video = $client->video->generateAndWait(['model' => 'minimax-hailuo-02', 'prompt' => 'a paper plane over a city']);
 echo $video['result_url'];

@@ -128,6 +128,11 @@ byte[] audio = client.audio().speech(Map.of(
     "model", "tts-1", "voice", "alloy", "input", "Cleared for takeoff."));
 Files.write(Path.of("out.mp3"), audio);
 
+// Transcription & translation (multipart — billed per minute of decoded audio)
+byte[] clip = Files.readAllBytes(Path.of("clip.mp3"));
+JsonNode transcript = client.audio().transcriptions("whisper-1", clip, "clip.mp3", null);
+JsonNode translated = client.audio().translations("whisper-1", clip, "clip.mp3", null);
+
 // Video (async — poll until done)
 JsonNode video = client.video().generateAndWait(
     Map.of("model", "minimax-hailuo-02", "prompt", "a paper plane over a city"), 0, 0);

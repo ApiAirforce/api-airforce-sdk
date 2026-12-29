@@ -119,6 +119,11 @@ final audio = await client.audio.speech({
 });
 await File('out.mp3').writeAsBytes(audio);
 
+// Transcription & translation (multipart — billed per minute of decoded audio)
+final clip = await File('clip.mp3').readAsBytes();
+final transcript = await client.audio.transcriptions('whisper-1', clip, 'clip.mp3');
+final translated = await client.audio.translations('whisper-1', clip, 'clip.mp3');
+
 // Video (async — poll until done)
 final video = await client.video.generateAndWait({'model': 'minimax-hailuo-02', 'prompt': 'a paper plane over a city'});
 print(video['result_url']);

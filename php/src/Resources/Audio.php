@@ -7,7 +7,7 @@ namespace Airforce\Resources;
 use Airforce\Multipart;
 use Airforce\Transport;
 
-/** Audio — TTS, music, SFX, transcription, dubbing, voices (/v1/audio/*). */
+/** Audio — TTS, music, SFX, transcription, translation, dubbing, voices (/v1/audio/*). */
 final class Audio
 {
     public function __construct(private Transport $t)
@@ -37,6 +37,13 @@ final class Audio
     {
         $m = Multipart::build(['model' => $model] + $extra, [['field' => 'file', 'filename' => $filename, 'data' => $file]]);
         return $this->t->multipart('/v1/audio/transcriptions', $m['body'], $m['contentType']);
+    }
+
+    /** @param array<string,string> $extra */
+    public function translations(string $model, string $file, string $filename, array $extra = []): mixed
+    {
+        $m = Multipart::build(['model' => $model] + $extra, [['field' => 'file', 'filename' => $filename, 'data' => $file]]);
+        return $this->t->multipart('/v1/audio/translations', $m['body'], $m['contentType']);
     }
 
     public function audioIsolation(string $model, string $file, string $filename, ?string $output = null): string

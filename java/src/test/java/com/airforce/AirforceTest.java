@@ -196,6 +196,32 @@ class AirforceTest {
   }
 
   @Test
+  void audioTranslationsSendsMultipart() throws IOException {
+    AtomicReference<String> path = new AtomicReference<>();
+    AtomicReference<String> auth = new AtomicReference<>();
+    AtomicReference<String> ctype = new AtomicReference<>();
+    AtomicReference<String> body = new AtomicReference<>();
+    Airforce client = start(ex -> {
+      path.set(ex.getRequestURI().getPath());
+      auth.set(ex.getRequestHeaders().getFirst("authorization"));
+      ctype.set(ex.getRequestHeaders().getFirst("content-type"));
+      body.set(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+      json(ex, 200, "{\"text\":\"Hello, world.\"}");
+    });
+
+    JsonNode res = client.audio().translations(
+        "whisper-1", new byte[] {1, 2, 3}, "clip.mp3", Map.of("response_format", "json"));
+
+    assertEquals("/v1/audio/translations", path.get());
+    assertEquals("Bearer sk-air-test", auth.get());
+    assertTrue(ctype.get().startsWith("multipart/form-data"));
+    assertTrue(body.get().contains("name=\"file\"; filename=\"clip.mp3\""));
+    assertTrue(body.get().contains("whisper-1"));
+    assertTrue(body.get().contains("name=\"response_format\""));
+    assertEquals("Hello, world.", res.get("text").asText());
+  }
+
+  @Test
   void modelsRetrieveKeepsSlashes() throws IOException {
     AtomicReference<String> auth = new AtomicReference<>();
     AtomicReference<String> path = new AtomicReference<>();

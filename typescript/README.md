@@ -5,7 +5,7 @@ AI gateway — one OpenAI-compatible API in front of many model providers.
 
 - OpenAI **and** Anthropic **and** Gemini compatible inference, plus embeddings
 - Streaming via async iterators
-- Image, audio (TTS / music / SFX / transcription / dubbing) and video generation
+- Image, audio (TTS / music / SFX / transcription / translation / dubbing) and video generation
 - Account, organizations, notifications, billing, API-key provisioning, 2FA and
   OAuth surfaces
 - Typed, dependency-free (native `fetch`), ESM + CJS, Node 18+ / browsers / edge
@@ -152,6 +152,18 @@ const audio = await airforce.audio.speech({
   model: "tts-1",
   voice: "alloy",
   input: "Cleared for takeoff.",
+});
+
+// Transcription & translation (multipart — billed per minute of decoded audio)
+const transcript = await airforce.audio.transcriptions({
+  model: "whisper-1",
+  file: clipBytes,
+  filename: "clip.mp3",
+});
+const translated = await airforce.audio.translations({
+  model: "whisper-1",
+  file: clipBytes,
+  filename: "clip.mp3",
 });
 
 // Video (async — poll or await completion)

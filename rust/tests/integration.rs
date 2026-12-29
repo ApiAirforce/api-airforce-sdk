@@ -173,6 +173,38 @@ async fn images_edit_sends_one_image_part_per_input_plus_mask() {
 }
 
 #[tokio::test]
+async fn audio_translations_sends_multipart() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/audio/translations"))
+        .and(header("authorization", "Bearer sk-air-test"))
+        .respond_with(json_response(200, r#"{"text":"Hello, world."}"#))
+        .mount(&server)
+        .await;
+
+    let client = Client::builder()
+        .api_key("sk-air-test")
+        .base_url(server.uri())
+        .build();
+    let res = client
+        .audio()
+        .translations(
+            "whisper-1",
+            &[1u8, 2, 3],
+            "clip.mp3",
+            &[("response_format", "json")],
+        )
+        .await
+        .unwrap();
+    assert_eq!(res["text"], "Hello, world.");
+    let requests = server.received_requests().await.unwrap();
+    let sent = String::from_utf8_lossy(&requests[0].body);
+    assert!(sent.contains("name=\"file\"; filename=\"clip.mp3\""));
+    assert!(sent.contains("whisper-1"));
+    assert!(sent.contains("name=\"response_format\""));
+}
+
+#[tokio::test]
 async fn models_retrieve_keeps_slashes_in_the_id() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

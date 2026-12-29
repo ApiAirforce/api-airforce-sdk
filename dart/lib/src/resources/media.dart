@@ -27,7 +27,7 @@ class Images {
   }
 }
 
-/// Audio — TTS, music, SFX, transcription, dubbing, voices (`/v1/audio/*`).
+/// Audio — TTS, music, SFX, transcription, translation, dubbing, voices (`/v1/audio/*`).
 class Audio {
   final Transport _t;
   Audio(this._t);
@@ -45,6 +45,12 @@ class Audio {
       {Map<String, String>? extra}) {
     final m = buildMultipart(_fields(model, extra), [(field: 'file', filename: filename, data: file)]);
     return _t.multipartJson('/v1/audio/transcriptions', m.body, m.contentType);
+  }
+
+  Future<dynamic> translations(String model, List<int> file, String filename,
+      {Map<String, String>? extra}) {
+    final m = buildMultipart(_fields(model, extra), [(field: 'file', filename: filename, data: file)]);
+    return _t.multipartJson('/v1/audio/translations', m.body, m.contentType);
   }
 
   Future<List<int>> audioIsolation(String model, List<int> file, String filename, {String? output}) {
