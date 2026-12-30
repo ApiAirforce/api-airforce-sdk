@@ -6,6 +6,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -15,16 +16,20 @@ type fileEntry struct {
 	data     []byte
 }
 
+// lineBreaks escapes what mime/multipart leaves in a field or file name: a line
+// break would start a new part header. Quotes it escapes itself.
+var lineBreaks = strings.NewReplacer("\r", "%0D", "\n", "%0A")
+
 func buildMultipart(fields map[string]string, files []fileEntry) ([]byte, string, error) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 	for k, v := range fields {
-		if err := w.WriteField(k, v); err != nil {
+		if err := w.WriteField(lineBreaks.Replace(k), v); err != nil {
 			return nil, "", err
 		}
 	}
 	for _, f := range files {
-		fw, err := w.CreateFormFile(f.field, f.filename)
+		fw, err := w.CreateFormFile(f.field, lineBreaks.Replace(f.filename))
 		if err != nil {
 			return nil, "", err
 		}

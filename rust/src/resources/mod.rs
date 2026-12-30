@@ -43,6 +43,14 @@ pub(crate) fn enc(segment: &str) -> String {
     out
 }
 
+/// Escape a field or file name for a part header the way browsers do: a quote
+/// would end the name, a line break would start a new header.
+fn part_name(name: &str) -> String {
+    name.replace('"', "%22")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A")
+}
+
 /// Build a `multipart/form-data` body and its content-type.
 pub(crate) fn build_multipart(
     fields: &[(&str, String)],
@@ -51,11 +59,13 @@ pub(crate) fn build_multipart(
     let boundary = format!("airforceBoundary{:016x}", rand::random::<u64>());
     let mut body: Vec<u8> = Vec::new();
     for (name, value) in fields {
+        let name = part_name(name);
         body.extend_from_slice(
             format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes(),
         );
     }
     for (field, filename, data) in files {
+        let filename = part_name(filename);
         body.extend_from_slice(
             format!(
                 "--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"; filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n"

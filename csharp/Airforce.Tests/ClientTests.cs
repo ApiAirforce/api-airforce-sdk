@@ -141,6 +141,18 @@ public class ClientTests
     }
 
     [Fact]
+    public async Task UploadedFileName_StaysInsideItsPartHeader()
+    {
+        var handler = new MockHandler(Json(HttpStatusCode.OK, "{\"created\":1,\"data\":[]}"));
+        using var client = Client(handler);
+
+        await client.Images.EditAsync("img-1", "add a hat",
+            new[] { ("a\"b\r\nX-Injected: 1", new byte[] { 1 }) });
+
+        Assert.Contains("filename=\"a%22b%0D%0AX-Injected: 1\"\r\n", handler.LastBody!);
+    }
+
+    [Fact]
     public async Task ModelsRetrieve_KeepsSlashesAndSendsNoAuth()
     {
         var handler = new MockHandler(Json(HttpStatusCode.OK,

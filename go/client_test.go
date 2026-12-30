@@ -236,6 +236,27 @@ func TestImagesEditSendsMultipart(t *testing.T) {
 	}
 }
 
+func TestUploadedFileNameStaysInsideItsPartHeader(t *testing.T) {
+	var name, injected string
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Errorf("parse: %v", err)
+		} else if files := r.MultipartForm.File["file"]; len(files) == 1 {
+			name, injected = files[0].Filename, files[0].Header.Get("X-Injected")
+		}
+		w.Header().Set("content-type", "application/json")
+		w.Write([]byte(`{"text":"hi"}`))
+	}, WithAPIKey("sk-air-test"))
+
+	_, err := client.Audio.Transcriptions(context.Background(), "stt-1", []byte("1"), "a\"b\r\nX-Injected: 1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != `a"b%0D%0AX-Injected: 1` || injected != "" {
+		t.Fatalf("name=%q injected=%q", name, injected)
+	}
+}
+
 func TestModelsRetrieveKeepsSlashes(t *testing.T) {
 	var gotPath, gotAuth string
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {

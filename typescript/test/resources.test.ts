@@ -56,6 +56,20 @@ describe("images.edit", () => {
     expect(form.get("prompt")).toBe("add a hat");
     expect(form.get("n")).toBe("1");
   });
+
+  it("keeps the name of an uploaded file inside its part header", async () => {
+    const { fetch, calls } = makeFetch([json(200, { created: 1, data: [] })]);
+    const client = new Airforce({ apiKey: "sk-air-test", fetch });
+
+    await client.images.edit({
+      model: "img-1",
+      prompt: "add a hat",
+      images: [{ value: new Uint8Array([1]), name: 'a"b\r\nX-Injected: 1' }],
+    });
+
+    const sent = await new Response(calls[0]?.init.body as FormData).text();
+    expect(sent).toContain('filename="a%22b%0D%0AX-Injected: 1"\r\n');
+  });
 });
 
 describe("models.retrieve", () => {
